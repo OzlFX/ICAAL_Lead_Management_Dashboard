@@ -6,5 +6,8 @@ defineProps({
 </script>
 
 <template>
-    <p v-if="message" :class="['alert', `alert-${tone}`]" role="status">{{ message }}</p>
+    <div v-if="message || $slots.default" :class="['alert', `alert-${tone}`]" :role="tone === 'error' ? 'alert' : 'status'">
+        {{ message }}
+        <slot />
+    </div>
 </template>

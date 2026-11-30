@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Doctrine\Migrations\ListedMigrationFinder;
+use App\Doctrine\Migrations\MigrationOrder;
 use App\Doctrine\SchemaAssetsFilter;
 use Doctrine\Migrations\Configuration\EntityManager\ExistingEntityManager;
 use Doctrine\Migrations\Configuration\Migration\ConfigurationArray;
 use Doctrine\Migrations\DependencyFactory;
+use Doctrine\Migrations\Finder\MigrationFinder;
+use Doctrine\Migrations\Version\Comparator;
 use Doctrine\Migrations\Tools\Console\Command as MigrationsCommand;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\Console\Command as OrmCommand;
@@ -84,10 +88,18 @@ final class DoctrineConsoleServiceProvider extends ServiceProvider
     {
         $entityManager = $this->app->make(EntityManagerInterface::class);
 
+        $config = $this->app->make('config');
+
         $dependencyFactory = DependencyFactory::fromEntityManager(
-            new ConfigurationArray($this->app->make('config')->get('doctrine.migrations')),
+            new ConfigurationArray($config->get('doctrine.migrations')),
             new ExistingEntityManager($entityManager),
         );
+
+        // Descriptively named migrations, run in the configured order rather
+        // than Doctrine's default "Version*.php, alphabetical".
+        $order = new MigrationOrder($config->get('doctrine.migration_order', []));
+        $dependencyFactory->setService(Comparator::class, $order);
+        $dependencyFactory->setService(MigrationFinder::class, new ListedMigrationFinder($order));
 
         foreach (self::MIGRATION_COMMANDS as $class) {
             yield new $class($dependencyFactory);

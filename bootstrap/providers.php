@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Providers\AppServiceProvider;
+use App\Providers\AuthServiceProvider;
 use App\Providers\DoctrineConsoleServiceProvider;
 use App\Providers\DoctrineServiceProvider;
 use App\Providers\MailServiceProvider;
@@ -14,4 +15,5 @@ return [
     DoctrineConsoleServiceProvider::class,
     MapperServiceProvider::class,
     MailServiceProvider::class,
+    AuthServiceProvider::class,
 ];

@@ -7,11 +7,15 @@ namespace App\Entities;
 use App\Entities\Concerns\HasCreatedAt;
 use App\Entities\Concerns\HasIntegerId;
 use App\Entities\Concerns\HasUpdatedAt;
+use App\Enums\UserType;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
  * Maps the "users" table. Read and write it only through UsersMapper.
+ *
+ * Holds a password HASH only. Hashing happens in the services, so the entity
+ * has no dependency on a hashing library.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'users')]
@@ -29,10 +33,18 @@ class User
     #[ORM\Column(type: Types::STRING, length: 255)]
     private string $email;
 
-    public function __construct(string $name, string $email)
+    #[ORM\Column(name: 'password', type: Types::STRING, length: 255)]
+    private string $passwordHash;
+
+    #[ORM\Column(type: Types::STRING, length: 20, enumType: UserType::class)]
+    private UserType $type;
+
+    public function __construct(string $name, string $email, string $passwordHash, UserType $type)
     {
         $this->rename($name);
         $this->changeEmail($email);
+        $this->changePasswordHash($passwordHash);
+        $this->type = $type;
     }
 
     public function getName(): string
@@ -45,6 +57,16 @@ class User
         return $this->email;
     }
 
+    public function getPasswordHash(): string
+    {
+        return $this->passwordHash;
+    }
+
+    public function getType(): UserType
+    {
+        return $this->type;
+    }
+
     public function rename(string $name): void
     {
         $this->name = trim($name);
@@ -53,6 +75,11 @@ class User
     public function changeEmail(string $email): void
     {
         $this->email = self::normaliseEmail($email);
+    }
+
+    public function changePasswordHash(string $passwordHash): void
+    {
+        $this->passwordHash = $passwordHash;
     }
 
     /**

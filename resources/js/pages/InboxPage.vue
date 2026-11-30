@@ -14,6 +14,9 @@ const showHtml = ref(true);
 const { loading, error, run } = useRequest();
 
 const selected = computed(() => emails.value.find((email) => email.id === selectedId.value) ?? null);
+const selectedHtml = computed(() =>
+    selected.value?.htmlBody ? `<base target="_blank">${selected.value.htmlBody}` : '',
+);
 
 function recipientList(recipients) {
     return recipients.map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(', ');
@@ -58,7 +61,7 @@ onMounted(loadEmails);
 
     <AlertMessage :message="error" />
 
-    <EmptyState v-if="!loading && !emails.length" message="No emails caught yet. Create a user to send one." />
+    <EmptyState v-if="!loading && !emails.length" message="No emails caught yet. Use &quot;Forgot password?&quot; on the sign-in page, or create a user, to send one." />
 
     <div v-else class="inbox">
         <ul class="inbox-list">
@@ -75,7 +78,7 @@ onMounted(loadEmails);
             </li>
         </ul>
 
-        <article v-if="selected" class="card inbox-viewer">
+        <article v-if="selected" class="panel inbox-viewer">
             <h2>{{ selected.subject }}</h2>
             <dl class="meta">
                 <dt>From</dt>
@@ -95,12 +98,15 @@ onMounted(loadEmails);
                 </button>
             </div>
 
-            <!-- Sandboxed: caught HTML can never run scripts in the dashboard. -->
+            <!--
+                Sandboxed: caught HTML can never run scripts or touch the dashboard.
+                Links (e.g. password reset) may only open in a new tab.
+            -->
             <iframe
                 v-if="selected.htmlBody && showHtml"
                 class="email-frame"
-                sandbox=""
-                :srcdoc="selected.htmlBody"
+                sandbox="allow-popups allow-popups-to-escape-sandbox"
+                :srcdoc="selectedHtml"
                 title="Email HTML body"
             />
             <pre v-else class="email-text">{{ selected.textBody }}</pre>

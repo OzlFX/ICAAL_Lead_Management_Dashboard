@@ -126,11 +126,40 @@ php artisan serve
 npm run dev
 ```
 
-### Try it out
+### Create a user
 
-1. Go to **Users** and add a user. This writes through `UsersMapper` → Doctrine → SQLite.
-2. Go to **Mail inbox**. The welcome email sent through the mail wrapper is
-   there, caught by the local mail catcher.
+There's no public sign-up. Create accounts from the terminal:
+
+```powershell
+php artisan users:create
+```
+
+It asks for a name, email, user type (**Admin** or **Client**) and a password,
+which is hidden as you type. Passwords need at least 8 characters, with letters
+and numbers. You can also pass the details as options:
+
+```powershell
+php artisan users:create --name="Jane Doe" --email=jane@example.com --type=admin
+```
+
+### Sign in
+
+1. Open http://localhost:8000. You'll land on the **sign-in** page.
+2. Sign in with the email and password you just created. Admins are taken to
+   `/admin/home` and clients to `/client/home`. Each portal has a left menu
+   with **Home** and **Leads** (Leads is a placeholder for now).
+3. A user can only open their own portal. Visiting the other one sends them
+   back, and the API refuses it too.
+
+### Forgot password (local mail catcher)
+
+1. On the sign-in page, click **Forgot password?**, enter the email and submit.
+2. Nothing is really sent. Open http://localhost:8000/inbox to see the email.
+3. Click **Reset password** in the email, choose a new password, and sign in.
+
+Reset links expire after 60 minutes (`AUTH_PASSWORD_RESET_EXPIRE`), work once,
+and stop working when a newer link is requested. The inbox is turned off
+automatically when `APP_ENV=production`.
 
 ---
 
@@ -160,7 +189,7 @@ The repo includes shared VS Code config in `.vscode/`:
 | Run tests | `composer test` |
 | Fix code style (PSR-12) | `composer lint` |
 | Check code style | `composer lint:check` |
-| Generate a migration after changing entities | `php artisan migrations:diff` |
+| Generate a migration after changing entities | `php artisan migrations:diff`, then rename it to what it does (e.g. `CreateLeadsTable`) and add it to the end of `migration_order` in `config/doctrine.php` before running it (see CLAUDE.md, "Migration naming and order") |
 | Apply migrations | `php artisan migrations:migrate` |
 | Migration status | `php artisan migrations:status` |
 | Check entity mapping matches the database | `php artisan orm:validate-schema` |
@@ -178,6 +207,9 @@ All settings live in `.env` (see `.env.example` for defaults).
 | `DOCTRINE_DEV_MODE` | `true` | In-memory metadata cache; set `false` in production |
 | `MAILER_DRIVER` | `local_catcher` | Which mail transport sits behind the mail wrapper |
 | `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | `no-reply@icaal.local` / app name | Default sender |
+| `MAIL_INBOX_ENABLED` | on unless `APP_ENV=production` | Show the local mail inbox at `/inbox` |
+| `AUTH_PASSWORD_RESET_EXPIRE` | `60` | Minutes a password reset link stays valid |
+| `APP_URL` | `http://localhost:8000` | Base URL, used in links in emails sent from the command line |
 
 ---
 
@@ -188,7 +220,11 @@ All settings live in `.env` (see `.env.example` for defaults).
 - **`No application encryption key has been specified`**: run `php artisan key:generate`.
 - **`Vite manifest not found`**: run `npm run build`, or keep `npm run dev` running.
 - **Reset the database:** delete `database/database.sqlite`, then run
-  `php artisan migrations:migrate --no-interaction`.
+  `php artisan migrations:migrate --no-interaction`. This also removes all users.
+- **"CSRF token mismatch" (419)**: reload the page. The session cookie expired
+  or was cleared.
+- **"Too many attempts" (429)**: sign-in is limited to 5 tries a minute and
+  reset requests to 3 a minute. Wait a minute.
 - **Windows: Composer ignores `^` in a version you typed**: PowerShell and
   `composer.bat` strip it. Quote the constraint and use `~`
   (`composer require "vendor/pkg:~1.2"`), or edit `composer.json` directly.

@@ -10,7 +10,7 @@ use Doctrine\Migrations\AbstractMigration;
 /**
  * Initial schema.
  */
-final class Version20261130142731 extends AbstractMigration
+final class CreateUsersAndCaughtEmailsTables extends AbstractMigration
 {
     public function getDescription(): string
     {

@@ -85,4 +85,21 @@ return [
         'organize_migrations' => 'none',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Migration order
+    |--------------------------------------------------------------------------
+    |
+    | Migrations have plain descriptive names, so this list (first to last)
+    | decides the order they run in. Every class in database/migrations must
+    | be listed. Always ADD new migrations to the END; never reorder or remove
+    | entries that have already run anywhere.
+    |
+    */
+
+    'migration_order' => [
+        Database\Migrations\CreateUsersAndCaughtEmailsTables::class,
+        Database\Migrations\AddUserAuthentication::class,
+    ],
+
 ];
