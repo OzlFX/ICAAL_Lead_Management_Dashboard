@@ -1,0 +1,61 @@
+{
+    // ---- General (mirrors .editorconfig / .gitattributes) ----------------
+    "files.encoding": "utf8",
+    "files.eol": "\n",
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true,
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.detectIndentation": false,
+
+    // Generated / runtime folders: hidden from search and file watching.
+    "search.exclude": {
+        "**/node_modules": true,
+        "**/vendor": true,
+        "public/build": true,
+        "storage/framework": true,
+        "storage/logs": true,
+        "bootstrap/cache": true,
+        "composer.lock": true,
+        "package-lock.json": true
+    },
+    "files.watcherExclude": {
+        "**/node_modules/**": true,
+        "**/vendor/**": true,
+        "public/build/**": true,
+        "storage/framework/**": true,
+        "bootstrap/cache/**": true
+    },
+
+    // ---- PHP -------------------------------------------------------------
+    // PSR-12 via the project's pint.json (Laravel Pint extension).
+    "[php]": {
+        "editor.defaultFormatter": "open-southeners.laravel-pint",
+        "editor.formatOnSave": true,
+        "editor.rulers": [120]
+    },
+    "laravel-pint.enable": true,
+
+    // Use Intelephense instead of VS Code's basic PHP suggestions.
+    "php.suggest.basic": false,
+    "intelephense.environment.phpVersion": "8.4.0",
+    "intelephense.files.exclude": [
+        "**/.git/**",
+        "**/node_modules/**",
+        "**/public/build/**",
+        "**/storage/framework/**",
+        "**/bootstrap/cache/**"
+    ],
+
+    // ---- Blade -----------------------------------------------------------
+    "files.associations": {
+        "*.blade.php": "blade"
+    },
+    "emmet.includeLanguages": {
+        "blade": "html"
+    },
+
+    // ---- Tests (PHPUnit test explorer) ------------------------------------
+    "phpunit.phpunit": "vendor/bin/phpunit",
+    "phpunit.args": ["--configuration", "phpunit.xml"]
+}

@@ -1,0 +1,71 @@
+{
+    // Run with Terminal → Run Task… (or Ctrl+Shift+P → "Tasks: Run Task").
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Dev: start app (PHP server + Vite)",
+            "type": "shell",
+            "command": "composer dev",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Dev: PHP server only",
+            "type": "shell",
+            "command": "php artisan serve",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Dev: Vite only",
+            "type": "shell",
+            "command": "npm run dev",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Build frontend",
+            "type": "shell",
+            "command": "npm run build",
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Test: run all",
+            "type": "shell",
+            "command": "composer test",
+            "group": { "kind": "test", "isDefault": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Lint: fix (PSR-12)",
+            "type": "shell",
+            "command": "composer lint",
+            "problemMatcher": []
+        },
+        {
+            "label": "Lint: check (PSR-12)",
+            "type": "shell",
+            "command": "composer lint:check",
+            "problemMatcher": []
+        },
+        {
+            "label": "Doctrine: generate migration from entities",
+            "type": "shell",
+            "command": "php artisan migrations:diff",
+            "problemMatcher": []
+        },
+        {
+            "label": "Doctrine: run migrations",
+            "type": "shell",
+            "command": "php artisan migrations:migrate --no-interaction",
+            "problemMatcher": []
+        },
+        {
+            "label": "Doctrine: validate schema",
+            "type": "shell",
+            "command": "php artisan orm:validate-schema",
+            "problemMatcher": []
+        }
+    ]
+}

@@ -134,6 +134,25 @@ npm run dev
 
 ---
 
+## Editor setup (VS Code)
+
+The repo includes shared VS Code config in `.vscode/`:
+
+- **Extensions**: open the folder and accept the "Install recommended
+  extensions" prompt, or run `Extensions: Show Recommended Extensions`.
+  The list is Intelephense, Vue (Official), Laravel, Laravel Pint, EditorConfig,
+  PHPUnit test explorer and PHP Debug. Disable *PHP IntelliSense*
+  (`zobo.php-intellisense`) for this workspace if you have it, as it duplicates
+  Intelephense.
+- **Formatting**: PHP is formatted to PSR-12 with the project's Pint config on save.
+- **Tasks** (`Terminal → Run Task…`): start the app, run tests, lint, Doctrine
+  migrations and schema validation. `Ctrl+Shift+P → Tasks: Run Test Task` runs the tests.
+- **Debugging**: `launch.json` has "Listen for Xdebug" and "Debug current
+  PHPUnit test file". These need the Xdebug PHP extension
+  (https://xdebug.org/wizard).
+
+---
+
 ## Everyday commands
 
 | Task | Command |

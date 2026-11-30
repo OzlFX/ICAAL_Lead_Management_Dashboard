@@ -1,0 +1,16 @@
+{
+    // VS Code offers to install these when the folder is opened.
+    "recommendations": [
+        "bmewburn.vscode-intelephense-client",
+        "vue.volar",
+        "laravel.vscode-laravel",
+        "open-southeners.laravel-pint",
+        "editorconfig.editorconfig",
+        "recca0120.vscode-phpunit",
+        "xdebug.php-debug"
+    ],
+    // Overlaps with Intelephense and gives duplicate suggestions.
+    "unwantedRecommendations": [
+        "zobo.php-intellisense"
+    ]
+}

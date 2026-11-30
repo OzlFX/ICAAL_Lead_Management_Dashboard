@@ -1,0 +1,24 @@
+{
+    // Requires the Xdebug PHP extension (https://xdebug.org/wizard) with
+    // xdebug.mode=debug and xdebug.start_with_request=yes in php.ini.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Listen for Xdebug",
+            "type": "php",
+            "request": "launch",
+            "port": 9003
+        },
+        {
+            "name": "Debug current PHPUnit test file",
+            "type": "php",
+            "request": "launch",
+            "program": "${workspaceFolder}/vendor/bin/phpunit",
+            "args": ["${file}"],
+            "cwd": "${workspaceFolder}",
+            "port": 0,
+            "runtimeArgs": ["-dxdebug.start_with_request=yes"],
+            "env": { "XDEBUG_MODE": "debug,develop", "XDEBUG_CONFIG": "client_port=${port}" }
+        }
+    ]
+}
