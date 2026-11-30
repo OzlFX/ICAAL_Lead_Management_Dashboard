@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+$migrationsTable = 'doctrine_migration_versions';
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Connection
+    |--------------------------------------------------------------------------
+    |
+    | DBAL connection parameters. The default is a local SQLite file inside the
+    | project. A relative "path" is resolved from the project root; ":memory:"
+    | gives an in-memory database (used by the test suite).
+    |
+    */
+
+    'connection' => [
+        'driver' => env('DOCTRINE_DRIVER', 'pdo_sqlite'),
+        'path' => env('DOCTRINE_DATABASE_PATH', 'database/database.sqlite'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Entity mapping
+    |--------------------------------------------------------------------------
+    |
+    | Directories scanned for classes carrying Doctrine mapping attributes.
+    |
+    */
+
+    'entity_paths' => [
+        app_path('Entities'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Development mode
+    |--------------------------------------------------------------------------
+    |
+    | In dev mode metadata is cached in memory only, so entity changes are
+    | picked up immediately. Outside dev mode metadata is cached on disk.
+    |
+    */
+
+    'dev_mode' => (bool) env('DOCTRINE_DEV_MODE', env('APP_DEBUG', false)),
+
+    'cache_dir' => storage_path('framework/cache/doctrine'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ignored tables
+    |--------------------------------------------------------------------------
+    |
+    | Tables that exist in the database but have no entity, so schema tools
+    | (orm:validate-schema, migrations:diff) must not try to drop them.
+    |
+    */
+
+    'ignored_tables' => [
+        $migrationsTable,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Migrations
+    |--------------------------------------------------------------------------
+    |
+    | Passed straight to Doctrine Migrations' ConfigurationArray.
+    |
+    */
+
+    'migrations' => [
+        'table_storage' => [
+            'table_name' => $migrationsTable,
+        ],
+        'migrations_paths' => [
+            'Database\\Migrations' => database_path('migrations'),
+        ],
+        'all_or_nothing' => true,
+        'transactional' => true,
+        'check_database_platform' => true,
+        'organize_migrations' => 'none',
+    ],
+
+];

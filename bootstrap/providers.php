@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Providers\AppServiceProvider;
+use App\Providers\DoctrineConsoleServiceProvider;
+use App\Providers\DoctrineServiceProvider;
+use App\Providers\MailServiceProvider;
+use App\Providers\MapperServiceProvider;
+
+return [
+    AppServiceProvider::class,
+    DoctrineServiceProvider::class,
+    DoctrineConsoleServiceProvider::class,
+    MapperServiceProvider::class,
+    MailServiceProvider::class,
+];
