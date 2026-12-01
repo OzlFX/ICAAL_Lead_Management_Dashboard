@@ -11,7 +11,7 @@ changing code, and keep it up to date when a rule or structure changes.
 | Frontend     | Vue 3 (Composition API, `<script setup>`, plain JavaScript), Vue Router 5, Vite 8 |
 | ORM          | **Doctrine ORM 3.x** (attribute mapping, native lazy objects). Docs: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/index.html |
 | Migrations   | Doctrine Migrations 3.x (exposed through artisan)               |
-| Database     | **SQLite file inside the project**: `database/database.sqlite`. Free, no server, nothing external. |
+| Database     | **SQLite file inside the project**: `database/database.sqlite`. Free, no server, nothing external. **Swappable**: no code or migration is SQLite-specific, so any DBAL-supported database (PostgreSQL, MySQL, …) works by changing `.env` and `config/doctrine.php`. |
 | Mail         | App-owned wrapper (`MailerInterface`). Current driver: **local mail catcher** (stores mail in the DB, viewable at `/inbox`; development only). |
 | Auth         | Laravel session guard + custom Doctrine user provider; Admin and Client portals |
 | Code style   | **PSR-12**, enforced by Laravel Pint (`pint.json`)              |
@@ -66,6 +66,13 @@ Service ──► MailerInterface ──► App\Mail\Mailer ──► MailTransp
 2. Create `app/Mail/Drivers/<Name>Transport.php` implementing `MailTransportInterface`.
 3. Register it under a key in `config/mailer.php` → `drivers`.
 4. Set `MAILER_DRIVER=<key>` in `.env`. No other code changes.
+
+**The rule applies to everything that might be swapped, not just named
+libraries.** The database is the second example: entities and mappers go
+through Doctrine, and migrations go through `TableBlueprint` (see "Migration
+naming and order"). Nothing outside `EntityManagerFactory` may know which
+database engine is in use. Before adding anything tied to one vendor, engine
+or library version, put an app-owned interface or wrapper in front of it.
 
 The frontend follows the same rule: every HTTP call goes through
 `resources/js/api/httpClient.js`, wrapped per resource (`usersApi.js`,
@@ -156,7 +163,8 @@ app/
 │   ├── Mail/            MailerInterface, MailTransportInterface
 │   └── Mappers/         MapperInterface (shared reads) + one interface per entity
 ├── Doctrine/            EntityManagerFactory, SchemaAssetsFilter (bootstrapping only)
-│   └── Migrations/      ListedMigrationFinder + MigrationOrder (descriptive names, configured order)
+│   └── Migrations/      SchemaMigration + TableBlueprint (database-agnostic migrations),
+│                        ListedMigrationFinder + MigrationOrder (descriptive names, configured order)
 ├── Entities/            Doctrine entities (= tables): User, PasswordResetToken, CaughtEmail
 │   └── Concerns/        Shared entity traits: HasIntegerId, HasCreatedAt, HasUpdatedAt
 ├── Enums/               UserType (admin, client) → portal
@@ -192,8 +200,9 @@ routes/api.php           JSON API under /api (web middleware: session + CSRF)
 routes/web.php           Catch-all → Vue app (excludes /api and /up)
 tests/
 ├── Support/DoctrineTestCase.php  Fresh in-memory schema per test
-├── Unit/                Mail + mapper tests
-└── Feature/             HTTP API + SPA route tests
+├── Unit/                Mail, mapper and migration-order tests
+└── Feature/             HTTP API, auth, console and SPA route tests
+    └── Database/MigrationsTest.php  Runs the real migrations up/down and checks they match the entities
 ```
 
 ## Request flow
@@ -241,13 +250,62 @@ alphabetically) are replaced in `DoctrineConsoleServiceProvider` with:
 - `Tests\Unit\Doctrine\MigrationOrderTest` fails if the list and the files
   drift apart (missing entry, typo, deleted file).
 
+**Migrations are database-agnostic. No hand-written DDL.** Every migration
+extends `App\Doctrine\Migrations\SchemaMigration` and describes tables with
+`App\Doctrine\Migrations\TableBlueprint`. The connected platform writes the
+SQL, so the same files run on SQLite, PostgreSQL, MySQL, …:
+
+```php
+final class CreateLeadsTable extends SchemaMigration
+{
+    public function up(Schema $schema): void
+    {
+        $this->createTable('leads', static fn (TableBlueprint $t) => $t
+            ->id()
+            ->string('name')
+            ->foreignId('client_id', references: 'users', constraintName: 'FK_…', indexName: 'IDX_…')
+            ->createdAt()
+            ->updatedAt());
+    }
+
+    public function down(Schema $schema): void
+    {
+        $this->dropTable($schema, 'leads');
+    }
+}
+```
+
+- Use `createTable()`, `alterTable()` and `dropTable()` only. Blueprint methods:
+  `id`, `string`, `text`, `json`, `integer`, `dateTime`, `createdAt`,
+  `updatedAt`, `foreignId`, `unique`, `index`, `required`, `nullable`,
+  `dropColumn`. If something is missing, **add it to `TableBlueprint`**
+  rather than writing SQL in a migration.
+- `$this->addSql()` is allowed only for **data** changes (`UPDATE`/`INSERT`)
+  written in standard SQL with bound parameters (`?`). Never use it for `CREATE`, `ALTER` or `DROP`.
+- **Adding a required column to a table with rows** takes three steps in one
+  migration: add it nullable → `UPDATE` existing rows → `required()`. No
+  database accepts a NOT NULL column without values (see `AddUserAuthentication`).
+- Never import application code (enums, entities, services) into a
+  migration. Use literal values, so the migration does the same thing forever.
+- Index and foreign-key names must match what Doctrine generates for the
+  entity (copy them from the `migrations:diff` output). Otherwise
+  `orm:validate-schema` reports a difference.
+- Don't use DBAL's deprecated mutating API (`$schema->createTable()`,
+  `$table->addColumn()`). It's removed in DBAL 5. `TableBlueprint` wraps the
+  current editor API, so a DBAL upgrade only touches that one class.
+
 **Adding a migration:**
-1. `php artisan migrations:diff` creates `Version<timestamp>.php`. Doctrine's
-   generator always uses that name.
-2. Rename the file **and** class to what it does, e.g. `CreateLeadsTable`.
+1. `php artisan migrations:diff` creates `Version<timestamp>.php` with raw
+   SQL for the current database. Use it **only as a reference** for column
+   types and index/foreign-key names.
+2. Rename the file **and** class to what it does, e.g. `CreateLeadsTable`,
+   change it to `extends SchemaMigration`, and replace the SQL with
+   `TableBlueprint` calls.
 3. Add `Database\Migrations\CreateLeadsTable::class` to the **end** of
    `migration_order`.
-4. Add a `getDescription()`, review the SQL, then `php artisan migrations:migrate`.
+4. Add a `getDescription()`, run `php artisan migrations:migrate`, then
+   `php artisan orm:validate-schema`, then `composer test`
+   (`MigrationsTest` re-runs every migration up and down).
 
 **Rules:**
 - Only append to `migration_order`. Never reorder or remove an entry that has
@@ -261,7 +319,7 @@ alphabetically) are replaced in `DoctrineConsoleServiceProvider` with:
 | Order | Migration | What it does |
 |---|---|---|
 | 1 | `CreateUsersAndCaughtEmailsTables` | Creates `users` (name, email) and `caught_emails` (local mail catcher) |
-| 2 | `AddUserAuthentication` | Adds `password` and `type` to `users` (table rebuild, as SQLite can't add NOT NULL columns); creates `password_reset_tokens` |
+| 2 | `AddUserAuthentication` | Adds `password` and `type` to `users` (nullable → backfill existing rows with `''` / `client` → required); creates `password_reset_tokens` |
 
 ### Add an API endpoint
 Service method (uses mapper interfaces) → FormRequest (if input) → Resource
@@ -298,9 +356,21 @@ test → `resources/js/api/<thing>Api.js` method.
   registers `migrate` as an alias of `migrations:migrate`). Never add Laravel
   migration files.
 - **Ignored tables:** `doctrine_migration_versions` has no entity, so it's listed
-  in `config/doctrine.php` → `ignored_tables`. `SchemaAssetsFilter` hides it from
-  `orm:validate-schema`, and is switched off automatically while `migrations:*`
-  commands run. Add any other entity-less tables to that list.
+  in `config/doctrine.php` → `ignored_tables`. `SchemaAssetsFilter` hides it,
+  but **only while an `orm:*` command runs** (switched on by a console event).
+  It's off by default, because Doctrine Migrations must always see its own
+  table, including from `Artisan::call()`, where console events don't fire.
+  Add any other entity-less tables to that list.
+- **SQLite table rebuilds:** SQLite can't alter most columns in place, so DBAL
+  rebuilds the table (copy → `DROP TABLE` → recreate → copy back). With foreign
+  keys on, that `DROP` cascade-deletes rows in every table pointing at it.
+  `SchemaMigration::alterTable()` **aborts** such a migration with an
+  explanation. Make the change additive (e.g. a nullable column), or alter
+  the parent table before child tables reference it (as `AddUserAuthentication`
+  does). PostgreSQL and MySQL alter in place, so they aren't affected.
+- **Migrations run against the database that's connected.** Tests use
+  SchemaTool for speed, and `Tests\Feature\Database\MigrationsTest` runs the
+  real migrations, so both paths are checked.
 - **Doctrine cache:** dev mode (`DOCTRINE_DEV_MODE=true`) caches metadata in
   memory. Otherwise it uses PHP files in `storage/framework/cache/doctrine`;
   clear that folder after changing entities in non-dev mode.

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Database\Migrations;
 
+use App\Doctrine\Migrations\SchemaMigration;
+use App\Doctrine\Migrations\TableBlueprint;
 use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Initial schema.
+ * Initial schema: users and the local mail catcher's caught emails.
  */
-final class CreateUsersAndCaughtEmailsTables extends AbstractMigration
+final class CreateUsersAndCaughtEmailsTables extends SchemaMigration
 {
     public function getDescription(): string
     {
@@ -19,33 +20,28 @@ final class CreateUsersAndCaughtEmailsTables extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql(<<<'SQL'
-            CREATE TABLE caught_emails (
-                from_address VARCHAR(255) NOT NULL,
-                from_name VARCHAR(255) DEFAULT NULL,
-                recipients CLOB NOT NULL,
-                subject VARCHAR(998) NOT NULL,
-                text_body CLOB NOT NULL,
-                html_body CLOB DEFAULT NULL,
-                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                created_at DATETIME NOT NULL
-            )
-        SQL);
-        $this->addSql(<<<'SQL'
-            CREATE TABLE users (
-                name VARCHAR(255) NOT NULL,
-                email VARCHAR(255) NOT NULL,
-                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                created_at DATETIME NOT NULL,
-                updated_at DATETIME NOT NULL
-            )
-        SQL);
-        $this->addSql('CREATE UNIQUE INDEX uniq_users_email ON users (email)');
+        $this->createTable('users', static fn (TableBlueprint $table) => $table
+            ->id()
+            ->string('name')
+            ->string('email')
+            ->createdAt()
+            ->updatedAt()
+            ->unique('uniq_users_email', 'email'));
+
+        $this->createTable('caught_emails', static fn (TableBlueprint $table) => $table
+            ->id()
+            ->string('from_address')
+            ->string('from_name', nullable: true)
+            ->json('recipients')
+            ->string('subject', length: 998)
+            ->text('text_body')
+            ->text('html_body', nullable: true)
+            ->createdAt());
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP TABLE caught_emails');
-        $this->addSql('DROP TABLE users');
+        $this->dropTable($schema, 'caught_emails');
+        $this->dropTable($schema, 'users');
     }
 }

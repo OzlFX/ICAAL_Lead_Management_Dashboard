@@ -31,7 +31,7 @@ use Symfony\Component\Console\Command\Command;
  */
 final class DoctrineConsoleServiceProvider extends ServiceProvider
 {
-    private const string MIGRATIONS_PREFIX = 'migrations:';
+    private const string ORM_PREFIX = 'orm:';
 
     /** @var list<class-string<MigrationsCommand\DoctrineCommand>> */
     private const array MIGRATION_COMMANDS = [
@@ -69,13 +69,14 @@ final class DoctrineConsoleServiceProvider extends ServiceProvider
             }
         });
 
-        // Migrations must see their own version table, which the schema
-        // filter otherwise hides. Fires for aliases too (e.g. "migrate").
+        // Only the ORM's schema tools hide entity-less tables (e.g. the
+        // migrations version table). Everything else, including migrations,
+        // sees the whole database.
         $this->app->make('events')->listen(
             CommandStarting::class,
             function (CommandStarting $event): void {
-                if (str_starts_with($event->command, self::MIGRATIONS_PREFIX)) {
-                    $this->app->make(SchemaAssetsFilter::class)->disable();
+                if (str_starts_with($event->command, self::ORM_PREFIX)) {
+                    $this->app->make(SchemaAssetsFilter::class)->enable();
                 }
             },
         );

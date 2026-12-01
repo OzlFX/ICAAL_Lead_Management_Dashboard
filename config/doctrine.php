@@ -81,7 +81,10 @@ return [
         ],
         'all_or_nothing' => true,
         'transactional' => true,
-        'check_database_platform' => true,
+        // Off: migrations are database-agnostic (SchemaMigration + TableBlueprint),
+        // so generated files must not be pinned to the platform they were
+        // generated on.
+        'check_database_platform' => false,
         'organize_migrations' => 'none',
     ],
 

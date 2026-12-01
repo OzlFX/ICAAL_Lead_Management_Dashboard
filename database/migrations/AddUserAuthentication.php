@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Database\Migrations;
 
+use App\Doctrine\Migrations\SchemaMigration;
+use App\Doctrine\Migrations\TableBlueprint;
 use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Authentication: password + user type on users, and password reset tokens.
+ * Authentication: a password and user type on every user, plus password
+ * reset tokens.
  *
- * SQLite cannot ADD a NOT NULL column without a default, so "users" is
- * rebuilt. Any existing rows get an empty password (they cannot sign in until
- * they use "forgot password") and the "client" type.
+ * The new user columns go in three portable steps (add nullable → fill
+ * existing rows → make required), because no database can add a required
+ * column to a table that already has rows. Existing users get an empty
+ * password (they must use "forgot password") and the Client type.
+ *
+ * password_reset_tokens is created last: on SQLite, making the columns
+ * required rebuilds "users", which must happen before anything references it.
  */
-final class AddUserAuthentication extends AbstractMigration
+final class AddUserAuthentication extends SchemaMigration
 {
     public function getDescription(): string
     {
@@ -23,60 +29,39 @@ final class AddUserAuthentication extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql('CREATE TEMPORARY TABLE __temp__users AS SELECT id, name, email, created_at, updated_at FROM users');
-        $this->addSql('DROP TABLE users');
-        $this->addSql(<<<'SQL'
-            CREATE TABLE users (
-                name VARCHAR(255) NOT NULL,
-                email VARCHAR(255) NOT NULL,
-                password VARCHAR(255) NOT NULL,
-                type VARCHAR(20) NOT NULL,
-                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                created_at DATETIME NOT NULL,
-                updated_at DATETIME NOT NULL
-            )
-        SQL);
-        $this->addSql(<<<'SQL'
-            INSERT INTO users (id, name, email, password, type, created_at, updated_at)
-            SELECT id, name, email, '', 'client', created_at, updated_at FROM __temp__users
-        SQL);
-        $this->addSql('DROP TABLE __temp__users');
-        $this->addSql('CREATE UNIQUE INDEX uniq_users_email ON users (email)');
+        $this->alterTable($schema, 'users', static fn (TableBlueprint $table) => $table
+            ->string('password', nullable: true)
+            ->string('type', length: 20, nullable: true));
 
-        $this->addSql(<<<'SQL'
-            CREATE TABLE password_reset_tokens (
-                token_hash VARCHAR(64) NOT NULL,
-                expires_at DATETIME NOT NULL,
-                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                created_at DATETIME NOT NULL,
-                user_id INTEGER NOT NULL,
-                CONSTRAINT FK_3967A216A76ED395 FOREIGN KEY (user_id) REFERENCES users (id)
-                    ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE
+        // Literal values, not UserType::Client: a migration must keep doing
+        // exactly what it did when written, even if the enum changes later.
+        $this->addSql(
+            'UPDATE users SET password = ?, type = ? WHERE password IS NULL OR type IS NULL',
+            ['', 'client'],
+        );
+
+        $this->alterTable($schema, 'users', static fn (TableBlueprint $table) => $table
+            ->required('password', 'type'));
+
+        $this->createTable('password_reset_tokens', static fn (TableBlueprint $table) => $table
+            ->id()
+            ->foreignId(
+                'user_id',
+                references: 'users',
+                constraintName: 'FK_3967A216A76ED395',
+                indexName: 'IDX_3967A216A76ED395',
             )
-        SQL);
-        $this->addSql('CREATE UNIQUE INDEX uniq_password_reset_tokens_hash ON password_reset_tokens (token_hash)');
-        $this->addSql('CREATE INDEX IDX_3967A216A76ED395 ON password_reset_tokens (user_id)');
+            ->string('token_hash', length: 64)
+            ->dateTime('expires_at')
+            ->createdAt()
+            ->unique('uniq_password_reset_tokens_hash', 'token_hash'));
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('DROP TABLE password_reset_tokens');
-        $this->addSql('CREATE TEMPORARY TABLE __temp__users AS SELECT id, name, email, created_at, updated_at FROM users');
-        $this->addSql('DROP TABLE users');
-        $this->addSql(<<<'SQL'
-            CREATE TABLE users (
-                name VARCHAR(255) NOT NULL,
-                email VARCHAR(255) NOT NULL,
-                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                created_at DATETIME NOT NULL,
-                updated_at DATETIME NOT NULL
-            )
-        SQL);
-        $this->addSql(<<<'SQL'
-            INSERT INTO users (id, name, email, created_at, updated_at)
-            SELECT id, name, email, created_at, updated_at FROM __temp__users
-        SQL);
-        $this->addSql('DROP TABLE __temp__users');
-        $this->addSql('CREATE UNIQUE INDEX uniq_users_email ON users (email)');
+        $this->dropTable($schema, 'password_reset_tokens');
+
+        $this->alterTable($schema, 'users', static fn (TableBlueprint $table) => $table
+            ->dropColumn('password', 'type'));
     }
 }
