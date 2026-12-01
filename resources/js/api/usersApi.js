@@ -1,16 +1,15 @@
 import { httpClient } from './httpClient';
 
 /**
- * User management: /api/management/users/... (Management Super Admins only).
+ * Users page: /api/{portal}/users/... The server only lets in managers of
+ * that portal and only returns or changes users within their scope.
  *
- * "access" is a list of { portal: 'management', role: 'super-admin' }.
+ * Details are { email, portal, role, business_id }.
  */
-const BASE = '/management/users';
-
 export const usersApi = {
-    /** Resolves to { data: [users], meta: { portals, roles } }. */
-    list: () => httpClient.get(BASE),
-    create: async ({ email, access }) => (await httpClient.post(BASE, { email, access })).data,
-    updateAccess: async (id, access) => (await httpClient.put(`${BASE}/${id}/access`, { access })).data,
-    remove: (id) => httpClient.delete(`${BASE}/${id}`),
+    /** Resolves to { data: [users], meta: { portals, roles, businesses, businessFixed } }. */
+    list: (portal) => httpClient.get(`/${portal}/users`),
+    create: async (portal, details) => (await httpClient.post(`/${portal}/users`, details)).data,
+    update: async (portal, id, details) => (await httpClient.put(`/${portal}/users/${id}`, details)).data,
+    remove: (portal, id) => httpClient.delete(`/${portal}/users/${id}`),
 };

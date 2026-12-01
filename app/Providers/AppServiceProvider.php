@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -21,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // The public enquiry form: 5 submissions a minute per IP address, so
+        // it can't be used to flood the leads list.
+        RateLimiter::for('enquiries', static fn (Request $request): Limit => Limit::perMinute(5)
+            ->by((string) $request->ip()));
     }
 }

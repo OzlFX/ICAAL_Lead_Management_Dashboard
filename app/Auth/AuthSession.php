@@ -7,7 +7,6 @@ namespace App\Auth;
 use App\Entities\User;
 use App\Entities\UserPermission;
 use App\Enums\PortalType;
-use App\Enums\RoleType;
 use InvalidArgumentException;
 
 /**
@@ -38,8 +37,4 @@ final readonly class AuthSession extends UserAccount
         return $this->permissions[0]->portalType();
     }
 
-    public function hasRole(PortalType $portal, RoleType $role): bool
-    {
-        return $this->permissionFor($portal)?->roleType() === $role;
-    }
 }

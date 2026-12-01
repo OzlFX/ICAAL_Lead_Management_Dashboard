@@ -16,6 +16,7 @@
     --muted: rgb(88 99 116);
     --danger: rgb(180 35 24);
     --success: rgb(27 107 58);
+    --backdrop: rgb(15 23 42 / 0.55); /* behind popups */
     --radius: 8px;
     --space: 1rem;
     --focus-ring: 0 0 0 3px rgb(255 255 255 / 0.85), 0 0 0 5px var(--accent-dark);
@@ -261,7 +262,9 @@ a {
     font-weight: 500;
 }
 
-.field input {
+.field input,
+.field select,
+.field textarea {
     padding: 0.6rem 0.75rem;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -270,39 +273,32 @@ a {
     background: #fff;
 }
 
-.field select,
-.access-row select {
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font: inherit;
-    color: var(--text);
-    background: #fff;
+.field textarea {
+    resize: vertical;
 }
 
-.access-row select:disabled {
-    opacity: 0.7;
+.field select:disabled {
+    opacity: 0.8;
 }
 
-/* Portal access checkboxes + role selects (inside a .form-section). */
-.access-fields {
+/* Radio button groups (FormRadioGroup). */
+.field-choices {
     margin: 0;
     padding: 0;
     border: 0;
 }
 
-.access-fields legend {
-    margin-bottom: 0.5rem;
+.field-choices legend {
+    margin-bottom: 0.35rem;
+    padding: 0;
     font-size: 0.9rem;
     font-weight: 500;
 }
 
-.access-row {
-    display: grid;
-    grid-template-columns: 10rem minmax(10rem, 14rem);
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.5rem;
+.choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
 }
 
 .button-row {
@@ -463,6 +459,11 @@ a {
     max-width: 420px;
 }
 
+.enquiry-card {
+    width: 100%;
+    max-width: 600px;
+}
+
 /* ---------------------------------------------------------------- Inbox */
 
 .inbox {
@@ -558,6 +559,48 @@ a {
     border-radius: 6px;
     font-family: ui-monospace, Consolas, monospace;
     font-size: 0.9rem;
+}
+
+/* ---------------------------------------------------------------- Popups (AppModal) */
+
+.modal {
+    width: min(560px, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    overflow: auto;
+}
+
+.modal::backdrop {
+    background: var(--backdrop);
+}
+
+.modal-body {
+    margin-bottom: 0;
+}
+
+.modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.modal-close {
+    padding: 0 0.25rem;
+    border: 0;
+    background: none;
+    color: var(--on-accent);
+    font: inherit;
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.pre-line {
+    white-space: pre-line;
 }
 
 /* ---------------------------------------------------------------- Tables */

@@ -28,7 +28,7 @@ const navItems = computed(() => {
     return router
         .getRoutes()
         .filter((r) => r.meta.nav && r.path.startsWith(`${portalRoute.path}/`))
-        .filter((r) => auth.hasRole(currentPortal.value, r.meta.role))
+        .filter((r) => auth.hasAbility(currentPortal.value, r.meta.ability))
         .map((r) => ({ label: r.meta.nav, to: { name: r.name } }));
 });
 

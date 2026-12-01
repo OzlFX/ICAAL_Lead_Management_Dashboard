@@ -107,6 +107,10 @@ return [
         Database\Migrations\CreateManagementPermissionsTable::class,
         Database\Migrations\RecreateUsersTableWithUuids::class,
         Database\Migrations\CreateUserPermissionsTable::class,
+        Database\Migrations\CreateHomeImprovementsTable::class,
+        Database\Migrations\CreateBusinessesTable::class,
+        Database\Migrations\AddBusinessToUserPermissions::class,
+        Database\Migrations\CreateEnquiriesTable::class,
     ],
 
 ];

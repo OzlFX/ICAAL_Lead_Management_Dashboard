@@ -23,9 +23,10 @@ final class UserPermissionsMapper extends AbstractMapper implements UserPermissi
     {
         /** @var list<UserPermission> */
         return $this->select('e')
-            ->addSelect('p', 'r')
+            ->addSelect('p', 'r', 'b')
             ->join('e.portal', 'p')
             ->join('e.role', 'r')
+            ->leftJoin('e.business', 'b')
             ->where('e.user = :user')
             ->setParameter('user', $user)
             ->orderBy('p.id', 'ASC')
@@ -37,10 +38,11 @@ final class UserPermissionsMapper extends AbstractMapper implements UserPermissi
     {
         /** @var list<UserPermission> */
         return $this->select('e')
-            ->addSelect('u', 'p', 'r')
+            ->addSelect('u', 'p', 'r', 'b')
             ->join('e.user', 'u')
             ->join('e.portal', 'p')
             ->join('e.role', 'r')
+            ->leftJoin('e.business', 'b')
             ->where('u.deleted = false')
             ->orderBy('p.id', 'ASC')
             ->getQuery()

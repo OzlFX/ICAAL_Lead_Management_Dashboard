@@ -73,11 +73,12 @@ function portalAccess(session, type) {
 }
 
 /**
- * Whether a portal access entry satisfies a route's meta.role (no role
- * required → always true).
+ * Whether a portal access entry grants a route's meta.ability (none required
+ * → always true). Abilities come from the server; this only decides what to
+ * show, the server checks again on every request.
  */
-function hasRole(access, role) {
-    return !role || access?.role.slug === role;
+function hasAbility(access, ability) {
+    return !ability || Boolean(access?.abilities.includes(ability));
 }
 
 /**
@@ -103,7 +104,7 @@ export function useAuth() {
         logout,
         clear,
         portalAccess,
-        hasRole,
+        hasAbility,
         landingPath,
     };
 }

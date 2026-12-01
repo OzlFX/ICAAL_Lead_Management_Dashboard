@@ -157,22 +157,64 @@ A user can have access to both portals.
    sends them back, and the API refuses it too. Users with access to both
    portals land on Management and get a button in the header to switch.
 
-### Manage users (Super Admins)
+### Who can do what
 
-Super Admins of the **Management** portal get a **Users** page in its left menu
-(`/management/users`). Installer Super Admins don't get one.
-Nobody else sees it, and the API refuses everyone else too. On that page you
-can:
+| Portal / role | Users page | Businesses page |
+|---|---|---|
+| Management Super Admin | All users. Can change everyone except Super Admins and themselves. | Yes |
+| Management Admin | All users. Can change other Management (Admin/Staff) users. | No |
+| Management Staff | No | No |
+| Installer Admin | Users of their own business only | No |
+| Installer Staff | No | No |
 
-- **Add a user**: enter their email and tick the portals they may use, with a
-  role in each. They're emailed a link to choose their password (open
+The server enforces all of this. Pages and buttons are hidden for people
+who can't use them, and the API refuses them too. Any user id outside your
+scope is "not found". The same goes for leads:
+- Management users see every enquiry.
+- Installer users see only the enquiries that match their business's type.
+
+Customers (still to come) will follow the same rules.
+
+### Manage users
+
+Open **Users** in the left menu (`/management/users` or `/installer/users`):
+
+- **Add user** opens a popup. Enter the email, pick the portal (radio
+  buttons) and a role (Admin or Staff), and for Installer users their
+  business. They're emailed a link to choose their password (open
   http://localhost:8000/inbox locally).
-- **Edit access**: change their roles, or add and take away portals.
-- **Remove** a user: they can no longer sign in. Adding the same email again
-  brings them back.
+- **Edit user** opens the same popup to change the email, portal, role or
+  business.
+- **Remove** stops the user signing in. Adding the same email again brings
+  them back.
 
-You can't remove yourself or change your own access, so you can't lock
-yourself out.
+You can't edit or remove your own account, and nobody can give out the Super
+Admin role from the page. Use `php artisan users:create` for that.
+
+### Manage businesses (Management Super Admins)
+
+Open **Businesses** (`/management/businesses`). **Add business** and **Edit**
+open a popup with these fields, all required:
+- business name;
+- **type** (Solar, Boiler, Air Conditioning, Conservatory, Bathroom, Kitchen
+  or General);
+- primary contact name and email;
+- phone;
+- address and postcode.
+
+Installer users are then assigned to a business on the Users page.
+
+### Enquiries and leads
+
+- **Enquiry form:** http://localhost:8000/enquiry is public, so no sign-in is
+  needed. Visitors give their name, email and phone number, choose a home
+  improvement from the dropdown, and can add up to 2000 characters of
+  details. Each IP address can send 5 enquiries a minute.
+- **Leads page:** every enquiry appears here (`/management/leads`,
+  `/installer/leads`).
+  - Management users see all of them.
+  - Installer users see the enquiries whose home improvement matches their
+    business's type. For example, a Solar business sees Solar enquiries.
 
 ### Forgot password (local mail catcher)
 

@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Auth\UserAccount;
+use App\Auth\ManagedUser;
+use App\Auth\UserManagementScope;
+use App\Entities\Business;
 use App\Enums\PortalType;
 use App\Enums\RoleType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * A user with the portals they may use, for the user management page.
+ * A user on the Users page: their details, portal access (with role and
+ * business), and whether the signed-in manager may edit or remove them.
  *
- * @property-read UserAccount $resource
+ * @property-read ManagedUser $resource
  */
 final class UserAccountResource extends JsonResource
 {
@@ -22,28 +25,40 @@ final class UserAccountResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $account = $this->resource->account;
+
         return [
-            ...(new UserResource($this->resource->user))->toArray($request),
-            'portals' => PortalPermissionResource::collection($this->resource->permissions),
+            ...(new UserResource($account->user))->toArray($request),
+            'portals' => PortalPermissionResource::collection($account->permissions),
+            'canManage' => $this->resource->canManage,
         ];
     }
 
     /**
-     * The portals and roles a user can be given, for the page's form.
+     * What this manager may choose in the Add/Edit user popup. Built from
+     * their scope, so the form only offers what the server will accept.
      *
-     * @return array{portals: list<array{type: string, label: string}>, roles: list<array{slug: string, label: string}>}
+     * @param list<Business> $businesses
+     *
+     * @return array<string, mixed>
      */
-    public static function accessOptions(): array
+    public static function formOptions(UserManagementScope $scope, array $businesses): array
     {
         return [
             'portals' => array_map(
                 static fn (PortalType $p): array => ['type' => $p->slug(), 'label' => $p->label()],
-                PortalType::cases(),
+                $scope->assignablePortals(),
             ),
             'roles' => array_map(
                 static fn (RoleType $r): array => ['slug' => $r->slug(), 'label' => $r->label()],
-                RoleType::cases(),
+                $scope->assignableRoles(),
             ),
+            'businesses' => array_map(
+                static fn (Business $b): array => ['id' => $b->getId(), 'name' => $b->getName()],
+                $businesses,
+            ),
+            // Installer managers always add users to their own business.
+            'businessFixed' => $scope->fixedBusiness() !== null,
         ];
     }
 }

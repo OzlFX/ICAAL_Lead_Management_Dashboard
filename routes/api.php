@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\Ability;
 use App\Enums\PortalType;
-use App\Enums\RoleType;
 use App\Http\Controllers\Api\Auth\PasswordResetController;
 use App\Http\Controllers\Api\Auth\SessionController;
+use App\Http\Controllers\Api\BusinessesController;
 use App\Http\Controllers\Api\CaughtEmailsController;
+use App\Http\Controllers\Api\EnquiriesController;
+use App\Http\Controllers\Api\LeadsController;
 use App\Http\Controllers\Api\PortalHomeController;
 use App\Http\Controllers\Api\UsersController;
 use Illuminate\Support\Facades\Route;
@@ -31,31 +34,57 @@ Route::prefix('auth')->group(function (): void {
 });
 
 /*
+| Public enquiry form: no sign-in. Submitting is rate-limited per IP.
+*/
+Route::prefix('enquiries')->controller(EnquiriesController::class)->group(function (): void {
+    Route::get('/options', 'options');
+    Route::post('/', 'store')->middleware('throttle:enquiries');
+});
+
+/*
 | Portals: one route group per portal, e.g. /api/management/..., /api/installer/...
-| Only users with a user_permissions row for that portal get in.
+| Only users with a user_permissions row for that portal get in. Pages for
+| some roles only add "portal.can:{portal},{ability}" (App\Enums\Ability);
+| the services then check every record against the caller's scope.
 */
 foreach (PortalType::cases() as $portal) {
-    Route::prefix($portal->slug())
-        ->middleware(['auth', "portal:{$portal->slug()}"])
-        ->group(function (): void {
+    $slug = $portal->slug();
+
+    Route::prefix($slug)
+        ->middleware(['auth', "portal:{$slug}"])
+        ->group(function () use ($slug): void {
             Route::get('/home', [PortalHomeController::class, 'show']);
+
+            // Leads page: everyone in the portal; LeadScope filters the rows
+            // (Management: all, Installer: their business's type).
+            Route::get('/leads', [LeadsController::class, 'index'])->defaults('portal', $slug);
+
+            // Users page. Management: Super Admins + Admins; Installer: Admins
+            // (their own business only, enforced by UserManagementScope).
+            Route::prefix('users')
+                ->middleware("portal.can:{$slug}," . Ability::ManageUsers->value)
+                ->controller(UsersController::class)
+                ->group(function () use ($slug): void {
+                    Route::get('/', 'index')->defaults('portal', $slug);
+                    Route::post('/', 'store')->defaults('portal', $slug);
+                    Route::put('/{id}', 'update')->whereUuid('id')->defaults('portal', $slug);
+                    Route::delete('/{id}', 'destroy')->whereUuid('id')->defaults('portal', $slug);
+                });
         });
 }
 
 /*
-| User management: /api/management/users/... Management Super Admins only
-| (the role is checked in the Management portal; no other portal has it).
+| Businesses page: Management Super Admins only.
 */
 $management = PortalType::Management->slug();
 
-Route::prefix("{$management}/users")
-    ->middleware(['auth', "portal:{$management}", "portal.role:{$management}," . RoleType::SuperAdmin->slug()])
-    ->controller(UsersController::class)
+Route::prefix("{$management}/businesses")
+    ->middleware(['auth', "portal:{$management}", "portal.can:{$management}," . Ability::ManageBusinesses->value])
+    ->controller(BusinessesController::class)
     ->group(function (): void {
         Route::get('/', 'index');
         Route::post('/', 'store');
-        Route::put('/{id}/access', 'updateAccess')->whereUuid('id');
-        Route::delete('/{id}', 'destroy')->whereUuid('id');
+        Route::put('/{id}', 'update')->whereUuid('id');
     });
 
 /*

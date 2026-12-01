@@ -54,6 +54,17 @@ final class MigrationsTest extends TestCase
     }
 
     #[Test]
+    public function homeImprovementsAreSeeded(): void
+    {
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        self::assertSame(
+            ['Solar', 'Boiler', 'Air Conditioning', 'Conservatory', 'Bathroom', 'Kitchen', 'General'],
+            $this->connection()->fetchFirstColumn('SELECT improvement FROM home_improvements ORDER BY id'),
+        );
+    }
+
+    #[Test]
     public function recreatingUsersRemovesTheOldUsersAndTheirTokens(): void
     {
         $this->artisan('migrations:migrate', [

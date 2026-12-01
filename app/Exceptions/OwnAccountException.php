@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Exceptions;
 
 /**
- * Super Admins can't remove themselves or change their own access, so they
- * can never lock themselves (or everyone) out of user management.
+ * Managers can't remove or edit their own account from the Users page, so
+ * they can never lock themselves (or everyone) out of user management.
  */
 final class OwnAccountException extends FieldErrorException
 {
@@ -15,8 +15,8 @@ final class OwnAccountException extends FieldErrorException
         return new self('user', "You can't remove your own account.");
     }
 
-    public static function cannotChangeAccess(): self
+    public static function cannotEdit(): self
     {
-        return new self('access', "You can't change your own portal access or role.");
+        return new self('user', "You can't edit your own account here.");
     }
 }

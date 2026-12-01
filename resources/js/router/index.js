@@ -5,7 +5,8 @@ import { config } from '@/config';
 const SimpleLayout = () => import('@/layouts/SimpleLayout.vue');
 const PortalLayout = () => import('@/layouts/PortalLayout.vue');
 const LeadsPage = () => import('@/pages/portal/LeadsPage.vue');
-const UsersPage = () => import('@/pages/management/UsersPage.vue');
+const UsersPage = () => import('@/pages/portal/UsersPage.vue');
+const BusinessesPage = () => import('@/pages/management/BusinessesPage.vue');
 
 /**
  * One entry per portal (App\Enums\PortalType on the server). Same nav (Home,
@@ -13,19 +14,34 @@ const UsersPage = () => import('@/pages/management/UsersPage.vue');
  * to PORTALS. A user may have access to several portals (user_permissions).
  *
  * meta.portal is inherited by child routes and checked by the guard below
- * (the server enforces the same rule on /api/{portal}/...). meta.role limits
- * a page to users with that role in the portal: the guard sends others to the
- * portal's home and the left nav hides it (the server checks it too, with
- * the "portal.role" middleware).
+ * (the server enforces the same rule on /api/{portal}/...).
+ *
+ * meta.ability limits a page to users whose permission in that portal grants
+ * it. The server sends each portal's `abilities` (App\Enums\Ability), so the
+ * rules are never re-derived here. The guard sends others to the portal's
+ * home and the left nav hides the page. This is only cosmetic: the server
+ * checks every request with the "portal.can" middleware and per-record scopes.
  */
+const usersPage = { path: 'users', component: UsersPage, meta: { title: 'Users', nav: 'Users', ability: 'manage-users' } };
+
 const PORTALS = [
     {
         type: 'management',
         home: () => import('@/pages/management/ManagementHomePage.vue'),
-        // Management Super Admins only (API: /api/management/users).
-        pages: [{ path: 'users', component: UsersPage, meta: { title: 'Users', nav: 'Users', role: 'super-admin' } }],
+        pages: [
+            usersPage,
+            {
+                path: 'businesses',
+                component: BusinessesPage,
+                meta: { title: 'Businesses', nav: 'Businesses', ability: 'manage-businesses' },
+            },
+        ],
     },
-    { type: 'installer', home: () => import('@/pages/installer/InstallerHomePage.vue') },
+    {
+        type: 'installer',
+        home: () => import('@/pages/installer/InstallerHomePage.vue'),
+        pages: [usersPage],
+    },
 ];
 
 /**
@@ -77,6 +93,20 @@ export const routes = [
             },
         ],
     },
+    {
+        // Public enquiry form: no sign-in, open to everyone.
+        path: '/enquiry',
+        component: SimpleLayout,
+        meta: { centered: true },
+        children: [
+            {
+                path: '',
+                name: 'enquiry',
+                component: () => import('@/pages/EnquiryPage.vue'),
+                meta: { title: 'Make an enquiry' },
+            },
+        ],
+    },
     ...PORTALS.map(portalRoutes),
     ...(config.mailInboxEnabled
         ? [
@@ -121,7 +151,7 @@ router.beforeEach(async (to) => {
             return session.portal.homePath;
         }
 
-        if (!auth.hasRole(access, to.meta.role)) {
+        if (!auth.hasAbility(access, to.meta.ability)) {
             return access.homePath;
         }
     }

@@ -141,23 +141,68 @@ The frontend follows the same rule: every HTTP call goes through
   `updated_at` is **NULL until the first change**, then set on every update
   (`HasUpdatedAt`, PreUpdate only, which Doctrine fires only when a mapped
   field really changed).
-- **User management** (`/management/users`, `pages/management/UsersPage`):
-  **Management Super Admins only**. They add users, remove them (soft delete)
-  and set their portal access and roles. The API (`/api/management/users`)
-  sits behind `auth` + `portal:management` +
-  `portal.role:management,super-admin` (`EnsurePortalRole`). Super Admin in
-  the Installer portal is not enough, and there is no `/installer/users`.
-  The frontend adds the page only to the Management portal (`pages` in
-  `PORTALS`) and hides it from other roles via `meta.role` (nav + router guard).
+- **Businesses** (`businesses`, `Business` entity): installer businesses.
+  A user's business lives on their **Installer** permission
+  (`user_permissions.business_id`, nullable). Management permissions never
+  have one. Created and edited on the **Businesses page**
+  (`/management/businesses`, `pages/management/BusinessesPage`, API
+  `/api/management/businesses`), behind
+  `portal.can:management,manage-businesses`: Management Super Admins only.
+  Every business has a **type** (`businesses.type` → `home_improvements.id`),
+  which decides which enquiries it sees as leads.
+- **Enquiries and leads:**
+  - **Public enquiry form** (`/enquiry`, `pages/EnquiryPage`, no sign-in):
+    name, email, phone, a home improvement (dropdown from `home_improvements`:
+    Solar, Boiler, Air Conditioning, Conservatory, Bathroom, Kitchen, General)
+    and optional details of up to `Enquiry::MAX_DETAILS_LENGTH` (2000)
+    characters. API: `GET /api/enquiries/options` and `POST /api/enquiries`,
+    rate-limited to 5 a minute per IP (`throttle:enquiries`,
+    `AppServiceProvider`). The public API never returns stored enquiries.
+  - **Leads page** (`/{portal}/leads`, shared `pages/portal/LeadsPage`, API
+    `/api/{portal}/leads`): anyone with the portal. **Which** enquiries come
+    back is decided on the server by `App\Auth\LeadScope`
+    (`AuthService::leadScope()`):
+    - Management (any role) sees every enquiry.
+    - Installer users see only enquiries whose home improvement is their
+      business's type, and none if they have no business.
+
+    A future endpoint that takes a lead id must check `LeadScope::canSee()`
+    and answer 404 outside it.
+- **Abilities** (`App\Enums\Ability`) are the one definition of what a
+  portal permission allows:
+  - `manage-users`: Management Super Admin or Admin, or an Installer
+    (Super) Admin whose permission has a business;
+  - `manage-businesses`: Management Super Admin.
+
+  Routes use them through `portal.can:{slug},{ability}`
+  (`EnsurePortalAbility`). The session sends each portal's `abilities`, and
+  Vue pages declare `meta.ability` (nav + router guard hide them). See rule 6.
+- **User management** (`/{portal}/users`, shared `pages/portal/UsersPage`,
+  API `/api/{portal}/users`, registered for every portal behind
+  `portal.can:{slug},manage-users`). Which users a manager sees and may
+  change is decided per record by `App\Auth\UserManagementScope`, built
+  from the manager's permission in that portal (`AuthService::userManagementScope()`):
+  - Management Super Admin: sees everyone, changes everyone except Super
+    Admins and themselves, gives either portal and any business.
+  - Management Admin: sees everyone (all installers), changes only users
+    whose access is Management only, gives only the Management portal.
+  - Installer Admin: sees and changes only Installer users **of their own
+    business**, and always adds users to that business.
+  - Ids outside the scope give **404**. Users who are visible but can't be
+    changed give **403**. Each row carries `canManage`, so the page only shows
+    Edit/Remove where the server will allow it.
+  - The Add/Edit user popup sends `{email, portal, role, business_id}`: one
+    portal (radio buttons), a role, and a business for Installer users
+    (`SaveUserRequest` → `App\Data\UserDetails`). The role list never offers
+    Super Admin, and the server rejects it (`UserAssignmentException`). Only
+    `php artisan users:create` can make Super Admins.
+    `UserService::replaceAccess()` keeps, changes, adds and removes
+    `user_permissions` rows to match.
   - Added users get no password: `UserService::inviteUser()` emails a
     single-use "choose your password" link (`UserInvitationEmail`, the same
     token as password reset). Adding a removed user's email restores them.
-  - Super Admins can't remove themselves or change their own access
-    (`OwnAccountException`), so nobody can lock themselves out.
-  - Access input is `access: [{portal, role}]`, validated once in
-    `Requests\Concerns\ValidatesPortalAccess` and turned into
-    `App\Auth\PortalAccess` value objects. `UserService::replaceAccess()` keeps,
-    changes, adds and removes `user_permissions` rows to match.
+  - Managers can't remove or edit their own account (`OwnAccountException`),
+    so nobody can lock themselves out.
 - **Session-cookie auth** through Laravel's session guard. Users are loaded by
   `App\Auth\DoctrineUserProvider` → `UsersMapperInterface` (driver `doctrine`
   in `config/auth.php`). The `User` entity stays framework-free. Laravel sees
@@ -191,7 +236,40 @@ The frontend follows the same rule: every HTTP call goes through
   `PORTALS` in `resources/js/router/index.js` with its Home page component.
   Routes, middleware and redirects derive from the enum.
 
-### 6. Theme
+### 6. Access control is enforced on the server
+- **Every access rule is enforced server-side.** Route middleware decides who
+  may call an endpoint (`auth`, `portal:{slug}`, `portal.can:{slug},{ability}`).
+  The service then decides **which records** that caller may read or change.
+  Hiding a page, link or button in Vue is a convenience, **never** the
+  protection.
+- **No id or URL tied to one user's data may be usable by another user.**
+  Every endpoint that takes an id (`/users/{id}`, later leads, customers, …)
+  loads the record and checks it against the caller's scope before doing
+  anything:
+  - **404** for records outside what the caller may see (don't confirm they
+    exist);
+  - **403** for records they may see but not change.
+  List endpoints return only the caller's scope.
+- Rules live in one place on the server: `App\Enums\Ability` (what a
+  permission allows, e.g. `manage-users`) and scope classes such as
+  `App\Auth\UserManagementScope` (which records). The session API sends each
+  portal's `abilities` to the frontend, so Vue never re-derives the rules.
+- Every new endpoint gets feature tests that call it as each role, and with
+  another business's or user's id, expecting 403/404.
+
+**Who sees what** (customers will follow these rules when built):
+
+| Portal / role | Users page | Businesses page | Leads (enquiries) |
+|---|---|---|---|
+| Management Super Admin | All users. Manages everyone except Super Admins and themselves. | Yes: create and edit | All |
+| Management Admin | All users (all installers). Manages Management-only Admin/Staff users. | No | All |
+| Management Staff | No | No | All |
+| Installer Admin | Only users of their own business. Manages them. | No | Only those matching their business's type |
+| Installer Staff | No | No | Only those matching their business's type |
+
+Nobody can give out the Super Admin role from the UI (only `users:create`).
+
+### 7. Theme
 - White background, accent **rgb(2 111 176)**. All colours are CSS variables at
   the top of `resources/css/app.css` (`--accent`, `--accent-dark`, `--on-accent`, …).
   Never hard-code colours in components.
@@ -200,14 +278,20 @@ The frontend follows the same rule: every HTTP call goes through
   (`SideNav`), and **every section that contains form inputs**. Wrap forms in
   `<FormSection>` (text inputs, radio buttons and checkboxes all get white text).
 - Plain content without inputs goes in a white `.panel`.
+- **Every "Add …" and "Edit …" button opens a popup** (`<AppModal>`) holding
+  the fields to fill in or change. No inline add/edit forms. The modal body is
+  accent-coloured like `<FormSection>`, because it contains inputs.
 
 ## Folder structure
 
 ```
 app/
 ├── Auth/                AuthenticatedUser (adapter), DoctrineUserProvider, UserAccount (user + portal permissions),
-│                        AuthSession (signed-in UserAccount), PortalAccess (portal + role value object)
+│                        AuthSession (signed-in UserAccount), PortalAccess (portal + role + business),
+│                        UserManagementScope (who may see/change which users), ManagedUser (account + canManage),
+│                        LeadScope (which enquiries a user sees as leads)
 ├── Console/Commands/    Artisan commands (users:create)
+├── Data/                Input value objects from requests to services (UserDetails, BusinessDetails, EnquiryDetails)
 ├── Contracts/           Interfaces only
 │   ├── Mail/            MailerInterface, MailTransportInterface
 │   └── Mappers/         MapperInterface (shared reads) + one interface per entity
@@ -215,39 +299,44 @@ app/
 │   ├── Ids/             UuidV4Generator (UUID primary keys, no library)
 │   └── Migrations/      SchemaMigration + TableBlueprint (database-agnostic migrations),
 │                        ListedMigrationFinder + MigrationOrder (descriptive names, configured order)
-├── Entities/            Doctrine entities (= tables): User, UserPermission, Portal, Role,
-│                        ManagementPermission, PasswordResetToken, CaughtEmail
+├── Entities/            Doctrine entities (= tables): User, UserPermission, Portal, Role, Business,
+│                        HomeImprovement, Enquiry, ManagementPermission, PasswordResetToken, CaughtEmail
 │   └── Concerns/        Shared entity traits: HasIntegerId, HasUuid, HasCreatedAt, HasUpdatedAt
-├── Enums/               PortalType, RoleType (values = seeded row ids in portals / roles)
+├── Enums/               PortalType, RoleType (values = seeded row ids in portals / roles), Ability (what a permission allows)
 ├── Exceptions/          Domain exceptions that render their own JSON (FieldErrorException base)
 ├── Http/
 │   ├── Controllers/Api/ Thin JSON controllers (Auth/: SessionController, PasswordResetController)
-│   ├── Middleware/      EnsurePortalAccess ("portal:management"), EnsurePortalRole ("portal.role:management,super-admin"),
+│   ├── Middleware/      EnsurePortalAccess ("portal:management"), EnsurePortalAbility ("portal.can:management,manage-users"),
 │   │                    EnsureMailInboxEnabled ("mail.inbox")
-│   ├── Requests/        FormRequest validation (shape only — no DB rules) + Concerns/PasswordRules, ValidatesPortalAccess
-│   └── Resources/       Entity → JSON (UserResource, UserAccountResource, AuthSessionResource, PortalPermissionResource, …)
+│   ├── Requests/        FormRequest validation (shape only — no DB rules): SaveUserRequest, SaveBusinessRequest, … + Concerns/PasswordRules
+│   └── Resources/       Entity → JSON (UserResource, UserAccountResource, AuthSessionResource, PortalPermissionResource, BusinessResource,
+│                        LeadResource, HomeImprovementResource, …)
 ├── Mail/                Mailer (wrapper), MailMessage, MailAddress
 │   ├── Drivers/         One class per mail transport
 │   └── Messages/        One class per email (WelcomeEmail, UserInvitationEmail, PasswordResetEmail) + Concerns/
 ├── Mappers/             AbstractMapper + one mapper per entity (ONLY EntityManager users)
 ├── Providers/           Doctrine, DoctrineConsole, Mapper, Mail, Auth service providers
-└── Services/            Business logic (AuthService, PasswordResetService, UserService, MailInboxService)
+└── Services/            Business logic (AuthService, PasswordResetService, UserService, BusinessService, EnquiryService,
+                         HomeImprovementService, MailInboxService)
 config/doctrine.php      Connection, entity paths, dev mode, ignored tables, migrations
 config/mailer.php        Active mail driver, driver registry, default sender
 database/database.sqlite Local DB (git-ignored)
 database/migrations/     Doctrine migrations with descriptive names; run order set in config/doctrine.php → migration_order
 resources/js/
-├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi, mailApi
-├── components/          Reusable UI (FormSection, FormField, AlertMessage, PageHeader, EmptyState)
+├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi, businessesApi, enquiriesApi, leadsApi, mailApi
+├── components/          Reusable UI (AppModal popup, FormSection, FormField [+ multiline], FormSelect, FormRadioGroup,
+│                        AlertMessage, PageHeader, EmptyState)
 │   ├── layout/          AppHeader, AppFooter, SideNav
 │   ├── portal/          Shared portal widgets (PortalWelcome)
-│   └── users/           PortalAccessFields (portal checkboxes + role selects)
+│   ├── users/           UserFormFields (Add/Edit user popup fields)
+│   └── businesses/      BusinessFormFields (Add/Edit business popup fields)
 ├── composables/         useAuth (shared session state), useRequest (loading/errors)
 ├── config.js            Runtime settings from <meta> tags (app name, inbox enabled)
 ├── layouts/             SimpleLayout (sign-in pages, inbox), PortalLayout (left nav)
-├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ UsersPage), installer/, portal/LeadsPage, InboxPage
-├── router/index.js      Routes + auth guard; PORTALS generates /{portal}/home and /{portal}/leads
-└── utils/               Pure helpers (formatDate, portalAccess)
+├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ BusinessesPage), installer/,
+│                        portal/ (LeadsPage, UsersPage: shared by portals), EnquiryPage (public), InboxPage
+├── router/index.js      Routes + auth guard; PORTALS generates /{portal}/home, /leads and per-portal `pages` (meta.ability)
+└── utils/               Pure helpers (formatDate)
 resources/views/app.blade.php  Single Blade shell that mounts Vue
 routes/api.php           JSON API under /api (web middleware: session + CSRF)
 routes/web.php           Catch-all → Vue app (excludes /api and /up)
@@ -333,8 +422,9 @@ final class CreateLeadsTable extends SchemaMigration
   `id` (auto-increment), `uuidId` (UUID primary key), `string`, `text`,
   `json`, `integer`, `boolean` (optional `default:`), `uuid`, `dateTime`, `createdAt`, `updatedAt`,
   `foreignId` / `foreignUuid` (column + index + foreign key; `onDelete`
-  defaults to `CASCADE`), `unique`, `index`, `required`, `nullable`,
-  `dropColumn`. If something is missing, **add it to `TableBlueprint`**
+  defaults to `CASCADE`, optional `nullable:`), `unique`, `index`, `required`,
+  `nullable`, `dropColumn`, `dropIndex`, `dropForeignKey`. If something is
+  missing, **add it to `TableBlueprint`**
   rather than writing SQL in a migration.
 - `$this->addSql()` is allowed only for **data** changes (`UPDATE`/`INSERT`)
   written in standard SQL with bound parameters (`?`). Never use it for `CREATE`, `ALTER` or `DROP`.
@@ -380,6 +470,10 @@ final class CreateLeadsTable extends SchemaMigration
 | 4 | `CreateManagementPermissionsTable` | Creates `management_permissions` (id, description), empty |
 | 5 | `RecreateUsersTableWithUuids` | Drops `users` (**deleting every user**) and `password_reset_tokens`; recreates `users` with UUID ids, email, password, `created_at`, `updated_at` / `deleted_at` (NULL by default) and `deleted` (bool, NOT NULL, default false); recreates `password_reset_tokens` with a UUID `user_id` |
 | 6 | `CreateUserPermissionsTable` | Creates `user_permissions` (UUID id, `user_id` → users CASCADE, `portal_id` → portals RESTRICT, `role_id` → roles RESTRICT, unique per user + portal) |
+| 7 | `CreateHomeImprovementsTable` | Creates `home_improvements` (id, improvement); seeds Solar (1), Boiler (2), Air Conditioning (3), Conservatory (4), Bathroom (5), Kitchen (6), General (7) |
+| 8 | `CreateBusinessesTable` | Creates `businesses` (UUID id, business_name, primary_contact_name, primary_contact_email, phone, address, postcode, `type` → home_improvements RESTRICT; all required) |
+| 9 | `AddBusinessToUserPermissions` | Adds nullable `business_id` → businesses RESTRICT to `user_permissions`. Not on `users`: rebuilding `users` on SQLite would cascade-delete permissions |
+| 10 | `CreateEnquiriesTable` | Creates `enquiries` (id, name, email, phone, `home_improvement_id` → home_improvements RESTRICT, details nullable text, created_at) |
 
 ### Add an API endpoint
 Service method (uses mapper interfaces) → FormRequest (if input) → Resource
@@ -388,10 +482,15 @@ test → `resources/js/api/<thing>Api.js` method.
 
 ### Add a page
 - **Portal page:** add a child to `portalRoutes()` in `resources/js/router/index.js`
-  with `meta: { title, nav: 'Label' }`, so it appears in every portal's left nav.
-  Add the matching API route inside the per-portal group in `routes/api.php`,
-  so the server enforces access too. For a role-only page add `role: '<slug>'`
-  to `meta` and put its API routes behind `portal.role:{slug},<role>`.
+  with `meta: { title, nav: 'Label' }`, so it appears in every portal's left
+  nav, or add it to one portal's `pages` in `PORTALS`. Add the matching API
+  route inside the per-portal group in `routes/api.php`, so the server
+  enforces access too.
+- **Page for some roles only:** add a case to `App\Enums\Ability` (with its
+  rule in `allows()`), put the API routes behind `portal.can:{slug},{ability}`,
+  and set `meta: { ability: '{ability}' }` on the route. If the page works
+  with records, add a scope class (like `UserManagementScope`) and check
+  every id against it in the service (404 outside the scope). See rule 6.
 - **Public page:** add it as a child of a `SimpleLayout` route.
 - Use `useRequest()` for loading and error state, and `<FormSection>` for anything with inputs.
 

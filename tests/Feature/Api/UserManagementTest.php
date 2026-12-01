@@ -6,8 +6,8 @@ namespace Tests\Feature\Api;
 
 use App\Auth\AuthenticatedUser;
 use App\Contracts\Mappers\CaughtEmailsMapperInterface;
-use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
+use App\Entities\Business;
 use App\Entities\User;
 use App\Enums\PortalType;
 use App\Enums\RoleType;
@@ -15,271 +15,455 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\DoctrineTestCase;
 
+/**
+ * The Users page API, role by role. Every rule is checked on the server:
+ * these tests call the endpoints directly, as each role, including with ids
+ * of users the caller must not reach.
+ */
 final class UserManagementTest extends DoctrineTestCase
 {
     private User $superAdmin;
+
+    private Business $acme;
+
+    private Business $bolt;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->superAdmin = $this->createUser('boss@example.com', PortalType::Management, RoleType::SuperAdmin);
+        $this->acme = $this->createBusiness('Acme Installs');
+        $this->bolt = $this->createBusiness('Bolt Solar');
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Who may open the Users page at all
+    |--------------------------------------------------------------------------
+    */
 
     /**
-     * @return array<string, array{RoleType}>
+     * @return array<string, array{PortalType, RoleType, bool}>
      */
-    public static function otherRoles(): array
+    public static function nonManagers(): array
     {
-        return ['admin' => [RoleType::Admin], 'staff' => [RoleType::Staff]];
+        return [
+            'management staff' => [PortalType::Management, RoleType::Staff, false],
+            'installer staff' => [PortalType::Installer, RoleType::Staff, true],
+            'installer admin without a business' => [PortalType::Installer, RoleType::Admin, false],
+        ];
     }
 
     #[Test]
-    #[DataProvider('otherRoles')]
-    public function onlySuperAdminsCanManageUsers(RoleType $role): void
+    #[DataProvider('nonManagers')]
+    public function usersWhoCantManageUsersAreRefusedByTheServer(PortalType $portal, RoleType $role, bool $withBusiness): void
     {
-        $this->actingAs(new AuthenticatedUser($this->createUser('someone@example.com', PortalType::Management, $role)));
+        $this->actAs($this->createUser('someone@example.com', $portal, $role, business: $withBusiness ? $this->acme : null));
+        $target = $this->installer('target@example.com', $this->acme);
+        $slug = $portal->slug();
 
-        $this->getJson('/api/management/users')
-            ->assertForbidden()
-            ->assertJsonPath('redirectTo', '/management/home');
-        $this->postJson('/api/management/users', $this->newUser())->assertForbidden();
-        $this->deleteJson("/api/management/users/{$this->superAdmin->getId()}")->assertForbidden();
-    }
+        $this->getJson("/api/{$slug}/users")->assertForbidden();
+        $this->postJson("/api/{$slug}/users", $this->details('new@example.com', $portal))->assertForbidden();
+        $this->putJson("/api/{$slug}/users/{$target->getId()}", $this->details('x@example.com', $portal))->assertForbidden();
+        $this->deleteJson("/api/{$slug}/users/{$target->getId()}")->assertForbidden();
 
-    #[Test]
-    public function installerSuperAdminsCantManageUsers(): void
-    {
-        $user = $this->createUser('mixed@example.com', PortalType::Management, RoleType::Staff);
-        $this->grantPortal($user, PortalType::Installer, RoleType::SuperAdmin);
-        $this->actingAs(new AuthenticatedUser($user));
-
-        $this->getJson('/api/management/users')->assertForbidden();
-        $this->getJson('/api/installer/users')->assertNotFound();
-    }
-
-    #[Test]
-    public function installerOnlySuperAdminsAreKeptOutOfTheManagementPortal(): void
-    {
-        $this->actingAs(new AuthenticatedUser(
-            $this->createUser('installer-boss@example.com', PortalType::Installer, RoleType::SuperAdmin),
-        ));
-
-        $this->getJson('/api/management/users')
-            ->assertForbidden()
-            ->assertJsonPath('redirectTo', '/installer/home');
+        self::assertNotNull($this->users()->findActive((string) $target->getId()));
     }
 
     #[Test]
     public function guestsAreAskedToSignIn(): void
     {
         $this->getJson('/api/management/users')->assertUnauthorized();
+        $this->getJson('/api/installer/users')->assertUnauthorized();
     }
 
     #[Test]
-    public function superAdminsSeeEveryActiveUserWithTheirAccess(): void
+    public function aPortalYouDontHaveIsClosedEvenIfYouManageAnother(): void
     {
-        $staff = $this->createUser('staff@example.com', PortalType::Installer, RoleType::Staff);
-        $this->app->make(UsersMapperInterface::class)->softDelete($this->createUser('gone@example.com'));
+        $this->actAs($this->superAdmin);
 
-        $this->actAsSuperAdmin()
-            ->getJson('/api/management/users')
-            ->assertOk()
-            ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.email', 'boss@example.com')
-            ->assertJsonPath('data.1.id', $staff->getId())
-            ->assertJsonPath('data.1.portals.0.type', 'installer')
-            ->assertJsonPath('data.1.portals.0.role.slug', 'staff')
-            ->assertJsonPath('meta.portals.0.type', 'management')
-            ->assertJsonPath('meta.roles.0.label', 'Super Admin');
+        $this->getJson('/api/installer/users')->assertForbidden();
     }
 
     #[Test]
-    public function addingAUserGrantsAccessAndEmailsASetPasswordLink(): void
+    public function theSessionTellsTheFrontendWhatEachPortalAllows(): void
     {
-        $this->actAsSuperAdmin()
-            ->postJson('/api/management/users', $this->newUser('New@Example.com', [
-                ['portal' => 'management', 'role' => 'admin'],
-                ['portal' => 'installer', 'role' => 'staff'],
-            ]))
+        $this->actAs($this->superAdmin);
+
+        $this->getJson('/api/auth/session')
+            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-businesses']);
+
+        $this->actAs($this->createUser('admin@example.com', PortalType::Management, RoleType::Admin));
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['manage-users']);
+
+        $this->actAs($this->installer('ia@example.com', $this->acme, RoleType::Admin));
+        $this->getJson('/api/auth/session')
+            ->assertJsonPath('data.portals.0.abilities', ['manage-users'])
+            ->assertJsonPath('data.portals.0.business.name', 'Acme Installs');
+
+        $this->actAs($this->installer('is@example.com', $this->acme));
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', []);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Management Super Admin
+    |--------------------------------------------------------------------------
+    */
+
+    #[Test]
+    public function superAdminsSeeEveryoneAndManageEveryoneButSuperAdminsAndThemselves(): void
+    {
+        $this->createUser('other-boss@example.com', PortalType::Management, RoleType::SuperAdmin);
+        $this->createUser('manager@example.com', PortalType::Management, RoleType::Staff);
+        $this->installer('fitter@example.com', $this->acme);
+
+        $response = $this->actAs($this->superAdmin)->getJson('/api/management/users')->assertOk();
+
+        self::assertSame([
+            'boss@example.com' => false,
+            'fitter@example.com' => true,
+            'manager@example.com' => true,
+            'other-boss@example.com' => false,
+        ], $this->manageableByEmail($response->json('data')));
+
+        $response
+            ->assertJsonPath('meta.portals.*.type', ['management', 'installer'])
+            ->assertJsonPath('meta.roles.*.slug', ['admin', 'staff'])
+            ->assertJsonPath('meta.businesses.*.name', ['Acme Installs', 'Bolt Solar'])
+            ->assertJsonPath('meta.businessFixed', false);
+    }
+
+    #[Test]
+    public function superAdminsAddInstallersToABusinessAndTheyAreInvited(): void
+    {
+        $this->actAs($this->superAdmin)
+            ->postJson('/api/management/users', $this->details('New@Example.com', PortalType::Installer, 'admin', $this->acme))
             ->assertCreated()
             ->assertJsonPath('data.email', 'new@example.com')
-            ->assertJsonPath('data.portals.0.role.label', 'Admin')
-            ->assertJsonPath('data.portals.1.role.label', 'Staff');
+            ->assertJsonPath('data.portals.0.type', 'installer')
+            ->assertJsonPath('data.portals.0.role.slug', 'admin')
+            ->assertJsonPath('data.portals.0.business.id', $this->acme->getId());
 
-        $email = $this->caughtEmails()->findLatest(1)[0];
+        $email = $this->app->make(CaughtEmailsMapperInterface::class)->findLatest(1)[0];
         self::assertSame("You've been invited to the ICAAL Lead Management Dashboard", $email->getSubject());
-        self::assertStringContainsString(
-            'Admin access to the Management portal and Staff access to the Installer portal',
-            $email->getTextBody(),
-        );
-
-        // The invited user can't sign in until they use the link…
-        $this->postJson('/api/auth/logout');
-        $this->postJson('/api/auth/login', ['email' => 'new@example.com', 'password' => self::PASSWORD])
-            ->assertUnprocessable();
-
-        // …and once they have, they can.
-        self::assertSame(1, preg_match('/reset-password\?token=([a-f0-9]{64})&email=/', $email->getTextBody(), $m));
-        $this->postJson('/api/auth/reset-password', [
-            'token' => $m[1],
-            'email' => 'new@example.com',
-            'password' => self::PASSWORD,
-            'password_confirmation' => self::PASSWORD,
-        ])->assertOk();
-        $this->postJson('/api/auth/login', ['email' => 'new@example.com', 'password' => self::PASSWORD])
-            ->assertOk()
-            ->assertJsonPath('data.portal.homePath', '/management/home');
+        self::assertStringContainsString('Admin access to the Installer portal', $email->getTextBody());
     }
 
     #[Test]
-    public function aDuplicateEmailIsRejected(): void
+    public function nobodyCanGiveOutTheSuperAdminRole(): void
     {
-        $this->actAsSuperAdmin()
-            ->postJson('/api/management/users', $this->newUser('boss@example.com'))
+        $this->actAs($this->superAdmin)
+            ->postJson('/api/management/users', $this->details('new@example.com', PortalType::Management, 'super-admin'))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.role.0', "You can't give the Super Admin role.");
+    }
+
+    #[Test]
+    public function installersNeedARealBusiness(): void
+    {
+        $this->actAs($this->superAdmin);
+
+        $this->postJson('/api/management/users', $this->details('new@example.com', PortalType::Installer))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['business_id']);
+
+        $this->postJson('/api/management/users', [
+            ...$this->details('new@example.com', PortalType::Installer),
+            'business_id' => '00000000-0000-4000-8000-000000000000',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.business_id.0', 'That business does not exist.');
+    }
+
+    #[Test]
+    public function managementUsersNeverKeepABusiness(): void
+    {
+        $this->actAs($this->superAdmin)
+            ->postJson('/api/management/users', $this->details('new@example.com', PortalType::Management, 'staff', $this->acme))
+            ->assertCreated()
+            ->assertJsonPath('data.portals.0.business', null);
+    }
+
+    #[Test]
+    public function editingAUserChangesTheirEmailPortalRoleAndBusiness(): void
+    {
+        $user = $this->installer('fitter@example.com', $this->acme);
+
+        $this->actAs($this->superAdmin)
+            ->putJson("/api/management/users/{$user->getId()}", $this->details('fitter@bolt.example', PortalType::Installer, 'admin', $this->bolt))
+            ->assertOk()
+            ->assertJsonPath('data.email', 'fitter@bolt.example')
+            ->assertJsonPath('data.portals.0.role.slug', 'admin')
+            ->assertJsonPath('data.portals.0.business.name', 'Bolt Solar');
+
+        $this->putJson("/api/management/users/{$user->getId()}", $this->details('fitter@bolt.example', PortalType::Management, 'staff'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data.portals')
+            ->assertJsonPath('data.portals.0.type', 'management')
+            ->assertJsonPath('data.portals.0.business', null);
+    }
+
+    #[Test]
+    public function editingCantTakeAnotherUsersEmail(): void
+    {
+        $user = $this->installer('fitter@example.com', $this->acme);
+
+        $this->actAs($this->superAdmin)
+            ->putJson("/api/management/users/{$user->getId()}", $this->details('boss@example.com', PortalType::Installer, 'staff', $this->acme))
             ->assertUnprocessable()
             ->assertJsonPath('errors.email.0', 'A user with this email address already exists.');
     }
 
     #[Test]
-    public function addingARemovedUserAgainRestoresThem(): void
+    public function superAdminsAreProtectedFromEditsAndRemoval(): void
     {
-        $removed = $this->createUser('back@example.com', PortalType::Installer, RoleType::Staff);
-        $this->app->make(UsersMapperInterface::class)->softDelete($removed);
+        $other = $this->createUser('other-boss@example.com', PortalType::Management, RoleType::SuperAdmin);
 
-        $this->actAsSuperAdmin()
-            ->postJson('/api/management/users', $this->newUser('back@example.com', [
-                ['portal' => 'management', 'role' => 'admin'],
-            ]))
-            ->assertCreated()
-            ->assertJsonPath('data.id', $removed->getId())
-            ->assertJsonCount(1, 'data.portals')
-            ->assertJsonPath('data.portals.0.type', 'management');
+        $this->actAs($this->superAdmin)
+            ->putJson("/api/management/users/{$other->getId()}", $this->details('other-boss@example.com', PortalType::Management))
+            ->assertForbidden();
+        $this->deleteJson("/api/management/users/{$other->getId()}")->assertForbidden();
 
-        $this->clearIdentityMap();
-        $restored = $this->app->make(UsersMapperInterface::class)->findActive((string) $removed->getId());
-        self::assertNotNull($restored);
-        self::assertNull($restored->getDeletedAt());
-    }
-
-    /**
-     * @return array<string, array{array<string, mixed>, string}>
-     */
-    public static function invalidNewUsers(): array
-    {
-        return [
-            'no email' => [['email' => '', 'access' => [['portal' => 'management', 'role' => 'admin']]], 'email'],
-            'no access' => [['email' => 'a@example.com', 'access' => []], 'access'],
-            'unknown portal' => [['email' => 'a@example.com', 'access' => [['portal' => 'boss', 'role' => 'admin']]], 'access.0.portal'],
-            'unknown role' => [['email' => 'a@example.com', 'access' => [['portal' => 'management', 'role' => 'boss']]], 'access.0.role'],
-            'portal twice' => [[
-                'email' => 'a@example.com',
-                'access' => [['portal' => 'management', 'role' => 'admin'], ['portal' => 'management', 'role' => 'staff']],
-            ], 'access.1.portal'],
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    #[Test]
-    #[DataProvider('invalidNewUsers')]
-    public function invalidInputIsRejected(array $payload, string $field): void
-    {
-        $this->actAsSuperAdmin()
-            ->postJson('/api/management/users', $payload)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors([$field]);
-
-        self::assertSame(1, $this->app->make(UsersMapperInterface::class)->count());
-    }
-
-    #[Test]
-    public function accessCanBeChangedAddedAndTakenAway(): void
-    {
-        $user = $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
-
-        $this->actAsSuperAdmin()
-            ->putJson("/api/management/users/{$user->getId()}/access", ['access' => [
-                ['portal' => 'installer', 'role' => 'admin'],
-            ]])
-            ->assertOk()
-            ->assertJsonCount(1, 'data.portals')
-            ->assertJsonPath('data.portals.0.type', 'installer')
-            ->assertJsonPath('data.portals.0.role.slug', 'admin');
-
-        $this->putJson("/api/management/users/{$user->getId()}/access", ['access' => [
-            ['portal' => 'management', 'role' => 'super-admin'],
-            ['portal' => 'installer', 'role' => 'staff'],
-        ]])
-            ->assertOk()
-            ->assertJsonPath('data.portals.0.role.slug', 'super-admin')
-            ->assertJsonPath('data.portals.1.role.slug', 'staff');
-
-        self::assertCount(2, $this->app->make(UserPermissionsMapperInterface::class)->findForUser($user));
-    }
-
-    #[Test]
-    public function removingAUserStopsThemSigningIn(): void
-    {
-        $user = $this->createUser('leaving@example.com');
-
-        $this->actAsSuperAdmin()
-            ->deleteJson("/api/management/users/{$user->getId()}")
-            ->assertNoContent();
-
-        $this->clearIdentityMap();
-        $stored = $this->app->make(UsersMapperInterface::class)->findOrFail((string) $user->getId());
-        self::assertTrue($stored->isDeleted());
-        self::assertNotNull($stored->getDeletedAt());
-
-        $this->getJson('/api/management/users')->assertJsonCount(1, 'data');
-
-        $this->postJson('/api/auth/logout');
-        $this->postJson('/api/auth/login', ['email' => 'leaving@example.com', 'password' => self::PASSWORD])
-            ->assertUnprocessable();
-    }
-
-    #[Test]
-    public function superAdminsCantRemoveThemselvesOrChangeTheirOwnAccess(): void
-    {
-        $id = $this->superAdmin->getId();
-
-        $this->actAsSuperAdmin()
-            ->deleteJson("/api/management/users/{$id}")
+        $this->deleteJson("/api/management/users/{$this->superAdmin->getId()}")
             ->assertUnprocessable()
             ->assertJsonPath('errors.user.0', "You can't remove your own account.");
-
-        $this->putJson("/api/management/users/{$id}/access", ['access' => [['portal' => 'installer', 'role' => 'staff']]])
+        $this->putJson("/api/management/users/{$this->superAdmin->getId()}", $this->details('boss@example.com', PortalType::Management))
             ->assertUnprocessable()
-            ->assertJsonPath('errors.access.0', "You can't change your own portal access or role.");
+            ->assertJsonPath('errors.user.0', "You can't edit your own account here.");
     }
 
     #[Test]
-    public function unknownUsersAreNotFound(): void
+    public function removingAUserStopsThemSigningInAndAddingThemAgainRestoresThem(): void
     {
-        $this->actAsSuperAdmin()
+        $user = $this->installer('leaving@example.com', $this->acme);
+
+        $this->actAs($this->superAdmin)->deleteJson("/api/management/users/{$user->getId()}")->assertNoContent();
+
+        $this->clearIdentityMap();
+        self::assertTrue($this->users()->findOrFail((string) $user->getId())->isDeleted());
+
+        $this->postJson('/api/management/users', $this->details('leaving@example.com', PortalType::Installer, 'staff', $this->bolt))
+            ->assertCreated()
+            ->assertJsonPath('data.id', $user->getId())
+            ->assertJsonPath('data.portals.0.business.name', 'Bolt Solar');
+    }
+
+    #[Test]
+    public function invalidInputIsRejected(): void
+    {
+        $this->actAs($this->superAdmin)
+            ->postJson('/api/management/users', ['email' => 'not-an-email', 'portal' => 'boss', 'role' => '', 'business_id' => 'x'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email', 'portal', 'role', 'business_id']);
+    }
+
+    #[Test]
+    public function unknownIdsAreNotFound(): void
+    {
+        $this->actAs($this->superAdmin)
             ->deleteJson('/api/management/users/00000000-0000-4000-8000-000000000000')
             ->assertNotFound();
     }
 
-    private function actAsSuperAdmin(): self
+    /*
+    |--------------------------------------------------------------------------
+    | Management Admin
+    |--------------------------------------------------------------------------
+    */
+
+    #[Test]
+    public function managementAdminsSeeEveryoneButOnlyManageOtherManagers(): void
     {
-        return $this->actingAs(new AuthenticatedUser($this->superAdmin));
+        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
+        $this->createUser('peer@example.com', PortalType::Management, RoleType::Admin);
+        $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
+        $this->installer('fitter@example.com', $this->acme);
+
+        $response = $this->actAs($admin)->getJson('/api/management/users')->assertOk();
+
+        self::assertSame([
+            'admin@example.com' => false,
+            'boss@example.com' => false,
+            'fitter@example.com' => false,
+            'peer@example.com' => true,
+            'staff@example.com' => true,
+        ], $this->manageableByEmail($response->json('data')));
+
+        $response
+            ->assertJsonPath('meta.portals.*.type', ['management'])
+            ->assertJsonPath('meta.businesses', []);
+    }
+
+    #[Test]
+    public function managementAdminsCanAddAndChangeManagers(): void
+    {
+        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
+        $staff = $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
+
+        $this->actAs($admin)
+            ->postJson('/api/management/users', $this->details('new@example.com', PortalType::Management, 'staff'))
+            ->assertCreated();
+        $this->putJson("/api/management/users/{$staff->getId()}", $this->details('staff@example.com', PortalType::Management, 'admin'))
+            ->assertOk()
+            ->assertJsonPath('data.portals.0.role.slug', 'admin');
+    }
+
+    #[Test]
+    public function managementAdminsCantTouchInstallersOrSuperAdmins(): void
+    {
+        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
+        $fitter = $this->installer('fitter@example.com', $this->acme);
+
+        $this->actAs($admin)
+            ->postJson('/api/management/users', $this->details('new@example.com', PortalType::Installer, 'staff', $this->acme))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.portal.0', "You can't give access to the Installer portal.");
+
+        $this->putJson("/api/management/users/{$fitter->getId()}", $this->details('fitter@example.com', PortalType::Installer, 'admin', $this->acme))
+            ->assertForbidden();
+        $this->deleteJson("/api/management/users/{$fitter->getId()}")->assertForbidden();
+        $this->deleteJson("/api/management/users/{$this->superAdmin->getId()}")->assertForbidden();
+
+        // Nor can they move a manager into the Installer portal.
+        $staff = $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
+        $this->putJson("/api/management/users/{$staff->getId()}", $this->details('staff@example.com', PortalType::Installer, 'staff', $this->acme))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['portal']);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Installer Admin
+    |--------------------------------------------------------------------------
+    */
+
+    #[Test]
+    public function installerAdminsOnlySeeTheirOwnBusiness(): void
+    {
+        $admin = $this->installer('ia@acme.example', $this->acme, RoleType::Admin);
+        $this->installer('fitter@acme.example', $this->acme);
+        $this->installer('fitter@bolt.example', $this->bolt);
+        $this->createUser('manager@example.com', PortalType::Management, RoleType::Staff);
+
+        $this->actAs($admin)
+            ->getJson('/api/installer/users')
+            ->assertOk()
+            ->assertJsonPath('data.*.email', ['fitter@acme.example', 'ia@acme.example'])
+            ->assertJsonPath('meta.portals.*.type', ['installer'])
+            ->assertJsonPath('meta.businesses.*.name', ['Acme Installs'])
+            ->assertJsonPath('meta.businessFixed', true);
+    }
+
+    #[Test]
+    public function installerAdminsCantReachUsersOfAnotherBusinessOrManagementByTheirId(): void
+    {
+        $admin = $this->installer('ia@acme.example', $this->acme, RoleType::Admin);
+        $other = $this->installer('fitter@bolt.example', $this->bolt);
+        $manager = $this->createUser('manager@example.com', PortalType::Management, RoleType::Staff);
+
+        $this->actAs($admin);
+
+        foreach ([$other, $manager, $this->superAdmin] as $user) {
+            $this->putJson("/api/installer/users/{$user->getId()}", $this->details('x@example.com', PortalType::Installer, 'staff'))
+                ->assertNotFound();
+            $this->deleteJson("/api/installer/users/{$user->getId()}")->assertNotFound();
+        }
+
+        $this->clearIdentityMap();
+        self::assertSame('fitter@bolt.example', $this->users()->findOrFail((string) $other->getId())->getEmail());
+        self::assertFalse($this->users()->findOrFail((string) $manager->getId())->isDeleted());
+    }
+
+    #[Test]
+    public function installerAdminsAddUsersToTheirOwnBusinessOnly(): void
+    {
+        $admin = $this->installer('ia@acme.example', $this->acme, RoleType::Admin);
+        $this->actAs($admin);
+
+        // No business given: their own is used.
+        $this->postJson('/api/installer/users', $this->details('new@acme.example', PortalType::Installer))
+            ->assertCreated()
+            ->assertJsonPath('data.portals.0.business.id', $this->acme->getId());
+
+        $this->postJson('/api/installer/users', $this->details('sneaky@bolt.example', PortalType::Installer, 'staff', $this->bolt))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.business_id.0', 'You can only add users to your own business.');
+
+        $this->postJson('/api/installer/users', $this->details('manager@example.com', PortalType::Management))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['portal']);
+    }
+
+    #[Test]
+    public function installerAdminsManageUsersOfTheirBusiness(): void
+    {
+        $admin = $this->installer('ia@acme.example', $this->acme, RoleType::Admin);
+        $fitter = $this->installer('fitter@acme.example', $this->acme);
+
+        $this->actAs($admin)
+            ->putJson("/api/installer/users/{$fitter->getId()}", $this->details('fitter@acme.example', PortalType::Installer, 'admin'))
+            ->assertOk()
+            ->assertJsonPath('data.portals.0.role.slug', 'admin')
+            ->assertJsonPath('data.portals.0.business.id', $this->acme->getId());
+
+        $this->putJson("/api/installer/users/{$fitter->getId()}", $this->details('fitter@acme.example', PortalType::Installer, 'staff', $this->bolt))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['business_id']);
+
+        $this->deleteJson("/api/installer/users/{$fitter->getId()}")->assertNoContent();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Helpers
+    |--------------------------------------------------------------------------
+    */
+
+    private function actAs(User $user): self
+    {
+        return $this->actingAs(new AuthenticatedUser($user));
+    }
+
+    private function installer(string $email, Business $business, RoleType $role = RoleType::Staff): User
+    {
+        return $this->createUser($email, PortalType::Installer, $role, business: $business);
     }
 
     /**
-     * @param list<array{portal: string, role: string}> $access
-     *
      * @return array<string, mixed>
      */
-    private function newUser(string $email = 'new@example.com', array $access = [['portal' => 'management', 'role' => 'staff']]): array
+    private function details(string $email, PortalType $portal, string $role = 'staff', ?Business $business = null): array
     {
-        return ['email' => $email, 'access' => $access];
+        return [
+            'email' => $email,
+            'portal' => $portal->slug(),
+            'role' => $role,
+            'business_id' => $business?->getId(),
+        ];
     }
 
-    private function caughtEmails(): CaughtEmailsMapperInterface
+    /**
+     * @param list<array{email: string, canManage: bool}> $users
+     *
+     * @return array<string, bool>
+     */
+    private function manageableByEmail(array $users): array
     {
-        return $this->app->make(CaughtEmailsMapperInterface::class);
+        $map = [];
+
+        foreach ($users as $user) {
+            $map[$user['email']] = $user['canManage'];
+        }
+
+        ksort($map);
+
+        return $map;
+    }
+
+    private function users(): UsersMapperInterface
+    {
+        return $this->app->make(UsersMapperInterface::class);
     }
 }

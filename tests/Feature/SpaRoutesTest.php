@@ -26,6 +26,7 @@ final class SpaRoutesTest extends TestCase
             'management home' => ['/management/home'],
             'installer leads' => ['/installer/leads'],
             'inbox' => ['/inbox'],
+            'public enquiry form' => ['/enquiry'],
             'unknown page' => ['/does/not/exist'],
         ];
     }

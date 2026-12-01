@@ -6,6 +6,11 @@ namespace App\Services;
 
 use App\Auth\AuthenticatedUser;
 use App\Auth\AuthSession;
+use App\Auth\LeadScope;
+use App\Auth\UserManagementScope;
+use App\Enums\PortalType;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
 use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Entities\User;
 use App\Exceptions\InvalidCredentialsException;
@@ -74,6 +79,34 @@ final readonly class AuthService
         }
 
         return $session;
+    }
+
+    /**
+     * What the signed-in user may do on the Users page of $portal.
+     *
+     * @throws AuthenticationException
+     * @throws AuthorizationException when they may not manage users there
+     */
+    public function userManagementScope(PortalType $portal): UserManagementScope
+    {
+        $session = $this->currentSession() ?? throw new AuthenticationException();
+
+        return UserManagementScope::for($session, $portal)
+            ?? throw new AuthorizationException("You don't have permission to manage users here.");
+    }
+
+    /**
+     * Which leads the signed-in user sees in $portal.
+     *
+     * @throws AuthenticationException
+     * @throws AuthorizationException when they have no access to that portal
+     */
+    public function leadScope(PortalType $portal): LeadScope
+    {
+        $session = $this->currentSession() ?? throw new AuthenticationException();
+
+        return LeadScope::for($session, $portal)
+            ?? throw new AuthorizationException('You do not have access to this portal.');
     }
 
     private function sessionFor(User $user): ?AuthSession

@@ -10,11 +10,12 @@ use App\Enums\RoleType;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Maps the "user_permissions" table: a user may use a portal, with a role.
- * Read and write it only through UserPermissionsMapper.
+ * Maps the "user_permissions" table: a user may use a portal, with a role
+ * and, for the Installer portal, the business they work for. Read and write
+ * it only through UserPermissionsMapper.
  *
  * One row per user per portal. Deleting a user deletes their permissions;
- * a portal or role that is still in use can't be deleted.
+ * a portal, role or business that is still in use can't be deleted.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'user_permissions')]
@@ -33,6 +34,9 @@ class UserPermission
         #[ORM\ManyToOne(targetEntity: Role::class)]
         #[ORM\JoinColumn(name: 'role_id', nullable: false, onDelete: 'RESTRICT')]
         private Role $role,
+        #[ORM\ManyToOne(targetEntity: Business::class)]
+        #[ORM\JoinColumn(name: 'business_id', nullable: true, onDelete: 'RESTRICT')]
+        private ?Business $business = null,
     ) {
     }
 
@@ -51,9 +55,19 @@ class UserPermission
         return $this->role;
     }
 
+    public function getBusiness(): ?Business
+    {
+        return $this->business;
+    }
+
     public function changeRole(Role $role): void
     {
         $this->role = $role;
+    }
+
+    public function assignBusiness(?Business $business): void
+    {
+        $this->business = $business;
     }
 
     public function portalType(): PortalType

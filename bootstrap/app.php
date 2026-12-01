@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\EnsureMailInboxEnabled;
+use App\Http\Middleware\EnsurePortalAbility;
 use App\Http\Middleware\EnsurePortalAccess;
-use App\Http\Middleware\EnsurePortalRole;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -27,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'portal' => EnsurePortalAccess::class,
-            'portal.role' => EnsurePortalRole::class,
+            'portal.can' => EnsurePortalAbility::class,
             'mail.inbox' => EnsureMailInboxEnabled::class,
         ]);
 

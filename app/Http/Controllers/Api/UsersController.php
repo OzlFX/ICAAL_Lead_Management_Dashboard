@@ -4,22 +4,23 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Entities\User;
+use App\Auth\UserManagementScope;
+use App\Enums\PortalType;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\StoreUserRequest;
-use App\Http\Requests\UpdateUserAccessRequest;
+use App\Http\Requests\SaveUserRequest;
 use App\Http\Resources\UserAccountResource;
 use App\Services\AuthService;
 use App\Services\UserService;
-use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use InvalidArgumentException;
 
 /**
- * User management (add, remove, set portal access and roles). Routes live
- * under /api/management/users behind "portal.role:management,super-admin",
- * so only Management Super Admins get here.
+ * The Users page API, registered once per portal (/api/{portal}/users)
+ * behind "portal.can:{portal},manage-users". The route's "portal" default
+ * selects the manager's scope; UserService checks every record against it.
  */
 final class UsersController extends Controller
 {
@@ -29,33 +30,42 @@ final class UsersController extends Controller
     ) {
     }
 
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        return UserAccountResource::collection($this->users->listUsers())
-            ->additional(['meta' => UserAccountResource::accessOptions()]);
+        $scope = $this->scope($request);
+
+        return UserAccountResource::collection($this->users->listUsers($scope))
+            ->additional(['meta' => UserAccountResource::formOptions($scope, $this->users->assignableBusinesses($scope))]);
     }
 
-    public function store(StoreUserRequest $request): JsonResponse
+    public function store(SaveUserRequest $request): JsonResponse
     {
-        $account = $this->users->inviteUser($request->string('email')->toString(), $request->portalAccess());
+        $user = $this->users->inviteUser($this->scope($request), $request->details());
 
-        return (new UserAccountResource($account))->response()->setStatusCode(JsonResponse::HTTP_CREATED);
+        return (new UserAccountResource($user))->response()->setStatusCode(JsonResponse::HTTP_CREATED);
     }
 
-    public function updateAccess(UpdateUserAccessRequest $request, string $id): UserAccountResource
+    public function update(SaveUserRequest $request, string $id): UserAccountResource
     {
-        return new UserAccountResource($this->users->setAccess($this->actor(), $id, $request->portalAccess()));
+        return new UserAccountResource($this->users->updateUser($this->scope($request), $id, $request->details()));
     }
 
-    public function destroy(string $id): Response
+    public function destroy(Request $request, string $id): Response
     {
-        $this->users->removeUser($this->actor(), $id);
+        $this->users->removeUser($this->scope($request), $id);
 
         return response()->noContent();
     }
 
-    private function actor(): User
+    /**
+     * The signed-in manager's scope in the portal this route belongs to.
+     */
+    private function scope(Request $request): UserManagementScope
     {
-        return $this->auth->currentUser() ?? throw new AuthenticationException();
+        $slug = (string) $request->route('portal');
+
+        return $this->auth->userManagementScope(
+            PortalType::fromSlug($slug) ?? throw new InvalidArgumentException("Unknown portal \"{$slug}\"."),
+        );
     }
 }

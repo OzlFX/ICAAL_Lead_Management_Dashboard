@@ -166,8 +166,10 @@ final class TableBlueprint
         string $constraintName,
         string $indexName,
         ReferentialAction $onDelete = ReferentialAction::CASCADE,
+        bool $nullable = false,
     ): self {
-        return $this->integer($column)->foreignKey($column, $references, $constraintName, $indexName, $onDelete);
+        return $this->integer($column, $nullable)
+            ->foreignKey($column, $references, $constraintName, $indexName, $onDelete);
     }
 
     /**
@@ -179,8 +181,10 @@ final class TableBlueprint
         string $constraintName,
         string $indexName,
         ReferentialAction $onDelete = ReferentialAction::CASCADE,
+        bool $nullable = false,
     ): self {
-        return $this->uuid($column)->foreignKey($column, $references, $constraintName, $indexName, $onDelete);
+        return $this->uuid($column, $nullable)
+            ->foreignKey($column, $references, $constraintName, $indexName, $onDelete);
     }
 
     /*
@@ -220,6 +224,20 @@ final class TableBlueprint
         foreach ([$column, ...$moreColumns] as $name) {
             $this->editor->dropColumnByUnquotedName($name);
         }
+
+        return $this;
+    }
+
+    public function dropIndex(string $indexName): self
+    {
+        $this->editor->dropIndexByUnquotedName($indexName);
+
+        return $this;
+    }
+
+    public function dropForeignKey(string $constraintName): self
+    {
+        $this->editor->dropForeignKeyConstraintByUnquotedName($constraintName);
 
         return $this;
     }

@@ -1,7 +1,8 @@
 <script setup>
 /**
- * Labelled text input with error display. Extra attributes (autocomplete,
- * readonly, required, …) are passed straight to the <input>.
+ * Labelled text input (or textarea, with `multiline`) with error display.
+ * Extra attributes (autocomplete, readonly, required, rows, …) are passed
+ * straight to the <input>/<textarea>.
  */
 defineOptions({ inheritAttrs: false });
 
@@ -11,6 +12,7 @@ defineProps({
     id: { type: String, required: true },
     label: { type: String, required: true },
     type: { type: String, default: 'text' },
+    multiline: { type: Boolean, default: false },
     hint: { type: String, default: '' },
     errors: { type: Array, default: () => [] },
 });
@@ -19,7 +21,18 @@ defineProps({
 <template>
     <div class="field">
         <label :for="id">{{ label }}</label>
+        <!-- Two branches on purpose: v-model on <component :is> binds as a
+             component (modelValue), not as a native input. -->
+        <textarea
+            v-if="multiline"
+            :id="id"
+            v-model="model"
+            v-bind="$attrs"
+            :aria-invalid="errors.length > 0"
+            :aria-describedby="errors.length ? `${id}-error` : hint ? `${id}-hint` : undefined"
+        />
         <input
+            v-else
             :id="id"
             v-model="model"
             v-bind="$attrs"
