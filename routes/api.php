@@ -7,6 +7,8 @@ use App\Enums\PortalType;
 use App\Http\Controllers\Api\Auth\PasswordResetController;
 use App\Http\Controllers\Api\Auth\SessionController;
 use App\Http\Controllers\Api\BusinessesController;
+use App\Http\Controllers\Api\BusinessSettingsController;
+use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\CaughtEmailsController;
 use App\Http\Controllers\Api\EnquiriesController;
 use App\Http\Controllers\Api\LeadsController;
@@ -58,6 +60,11 @@ foreach (PortalType::cases() as $portal) {
             // Leads page: everyone in the portal; LeadScope filters the rows
             // (Management: all, Installer: their business's type).
             Route::get('/leads', [LeadsController::class, 'index'])->defaults('portal', $slug);
+            // Email a lead's client: only leads inside the caller's LeadScope.
+            Route::post('/leads/{id}/email', [LeadsController::class, 'email'])
+                ->whereNumber('id')
+                ->middleware('throttle:lead-emails')
+                ->defaults('portal', $slug);
 
             // Users page. Management: Super Admins + Admins; Installer: Admins
             // (their own business only, enforced by UserManagementScope).
@@ -72,6 +79,29 @@ foreach (PortalType::cases() as $portal) {
                 });
         });
 }
+
+/*
+| The signed-in user's own profile: details and picture. No user id in any URL.
+*/
+Route::prefix('profile')->middleware('auth')->controller(ProfileController::class)->group(function (): void {
+    Route::put('/', 'update');
+    Route::get('/avatar', 'avatar');
+    Route::post('/avatar', 'uploadAvatar');
+    Route::delete('/avatar', 'removeAvatar');
+});
+
+/*
+| Business settings: an Installer admin's own business (no id in the URL).
+*/
+$installer = PortalType::Installer->slug();
+
+Route::prefix("{$installer}/business")
+    ->middleware(['auth', "portal:{$installer}", "portal.can:{$installer}," . Ability::ManageOwnBusiness->value])
+    ->controller(BusinessSettingsController::class)
+    ->group(function (): void {
+        Route::get('/', 'show');
+        Route::put('/', 'update');
+    });
 
 /*
 | Businesses page: Management Super Admins only.

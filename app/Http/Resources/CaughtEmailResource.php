@@ -27,6 +27,10 @@ final class CaughtEmailResource extends JsonResource
                 'email' => $this->resource->getFromAddress(),
                 'name' => $this->resource->getFromName(),
             ],
+            'replyTo' => $this->resource->getReplyToAddress() === null ? null : [
+                'email' => $this->resource->getReplyToAddress(),
+                'name' => $this->resource->getReplyToName(),
+            ],
             'to' => $this->resource->getRecipients(),
             'subject' => $this->resource->getSubject(),
             'textBody' => $this->resource->getTextBody(),

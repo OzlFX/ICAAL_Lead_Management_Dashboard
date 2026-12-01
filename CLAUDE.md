@@ -74,6 +74,13 @@ naming and order"). Nothing outside `EntityManagerFactory` may know which
 database engine is in use. Before adding anything tied to one vendor, engine
 or library version, put an app-owned interface or wrapper in front of it.
 
+File storage is the third example. App code uses only
+`App\Contracts\Files\FileStorageInterface` (`put`, `get`, `delete`). The driver
+is chosen in `config/files.php` (`FILES_DRIVER`; today `laravel_disk`, which
+uses the private `local` disk, `storage/app/private`). Files are never given
+public URLs: the app serves each one only to whoever may see it (see the
+profile picture endpoint).
+
 The frontend follows the same rule: every HTTP call goes through
 `resources/js/api/httpClient.js`, wrapped per resource (`usersApi.js`,
 `mailApi.js`). Components never call `fetch` directly.
@@ -166,13 +173,59 @@ The frontend follows the same rule: every HTTP call goes through
     - Installer users see only enquiries whose home improvement is their
       business's type, and none if they have no business.
 
-    A future endpoint that takes a lead id must check `LeadScope::canSee()`
-    and answer 404 outside it.
+    Each row shows the contact's name and an extract of the **Message** (the
+    enquiry's details, at most 55 characters, `utils/truncate`). The whole row
+    is clickable (and keyboard-focusable). It opens a popup with the lead's
+    full details (name, email, phone, home improvement, received, full
+    message) and a box to **email the client**:
+    `POST /api/{portal}/leads/{id}/email` (`EnquiryService::emailLead()`).
+    It checks `LeadScope::canSee()` and answers 404 outside the scope, and
+    is rate-limited to 20 a minute per user (`throttle:lead-emails`).
+    - The email (`LeadReplyEmail`) is sent through `MailerInterface` from the
+      site's address, with **Reply-To** set to the business's lead email
+      (`Business::leadEmail()`: the custom `lead_email`, else the primary
+      contact email).
+    - Management users' emails reply to their own address.
+    - The site sends from its own address so a real mail provider will
+      deliver the email. `MailMessage::$replyTo` carries the business
+      address, and the local inbox shows it.
+- **Business settings** (`/installer/business`,
+  `pages/installer/BusinessSettingsPage`, API `/api/installer/business`, behind
+  `portal.can:installer,manage-own-business`): an Installer (Super) Admin
+  changes their own business's lead email. There's no id in the URL: it's
+  always `AuthService::ownBusiness()`.
+- **Profile** (the cog under the user at the bottom of the left nav opens
+  `components/profile/ProfileModal`). It shows the user's row in
+  **`profiles`** (`Profile` entity, `ProfilesMapper`):
+  - It has its own UUID v4 `id`, and **`user_id`**: a unique foreign key to
+    `users.id` (one profile per user, deleted with them). The settings popup
+    finds the signed-in user's profile by `user_id`
+    (`ProfilesMapper::findForUser()`).
+  - `name` and `phone_number` (nullable) are edited by the user.
+  - `portal_access` → portals, `role` → roles and `business` → businesses
+    (nullable) are shown read-only.
+  - The picture lives on `users.avatar_path`.
+  - The email can't be changed there.
+  - **`user_permissions` stays the source of truth for access.** The
+    profile's portal, role and business mirror the user's first permission,
+    copied by `ProfileService::syncAccess()` whenever access changes
+    (`UserService::replaceAccess()`). Never edit those columns any other way.
+  - API `/api/profile` (`PUT /`, `GET|POST|DELETE /avatar`, `ProfileService`)
+    has no user id, so it only ever acts on the signed-in user.
+  - Pictures: JPG/PNG/WebP up to 2 MB. The type is checked from the file's
+    contents (`getimagesizefromstring`), never its name, and there's no SVG.
+    They're stored privately through `FileStorageInterface` and served only
+    to their owner by `GET /api/profile/avatar` (with `nosniff`).
+  - The session's `user` is a `ProfileResource` built from the `AuthSession`
+    (which carries the profile): `name`, `phone`, `portalAccess`, `role`,
+    `business`, `avatarUrl`.
 - **Abilities** (`App\Enums\Ability`) are the one definition of what a
   portal permission allows:
   - `manage-users`: Management Super Admin or Admin, or an Installer
     (Super) Admin whose permission has a business;
-  - `manage-businesses`: Management Super Admin.
+  - `manage-businesses`: Management Super Admin;
+  - `manage-own-business`: Installer (Super) Admin whose permission has a
+    business.
 
   Routes use them through `portal.can:{slug},{ability}`
   (`EnsurePortalAbility`). The session sends each portal's `abilities`, and
@@ -182,14 +235,15 @@ The frontend follows the same rule: every HTTP call goes through
   `portal.can:{slug},manage-users`). Which users a manager sees and may
   change is decided per record by `App\Auth\UserManagementScope`, built
   from the manager's permission in that portal (`AuthService::userManagementScope()`):
-  - Management Super Admin: sees everyone, changes everyone except Super
-    Admins and themselves, gives either portal and any business.
-  - Management Admin: sees everyone (all installers), changes only users
-    whose access is Management only, gives only the Management portal.
-  - Installer Admin: sees and changes only Installer users **of their own
-    business**, and always adds users to that business.
-  - Ids outside the scope give **404**. Users who are visible but can't be
-    changed give **403**. Each row carries `canManage`, so the page only shows
+  - **Super Admin accounts are never shown** on the Users page, to anyone.
+  - Management (Super Admin or Admin): sees every other user (all managers
+    and all installers), gives either portal and any business.
+  - Installer Admin: sees only Installer users **of their own business**,
+    and always adds users to that business.
+  - Managers can **edit and remove every user they can see, except
+    themselves**.
+  - Ids outside the scope (including any Super Admin) give **404**. Each row
+    carries `canManage` (false only on your own row), so the page only shows
     Edit/Remove where the server will allow it.
   - The Add/Edit user popup sends `{email, portal, role, business_id}`: one
     portal (radio buttons), a role, and a business for Installer users
@@ -259,13 +313,15 @@ The frontend follows the same rule: every HTTP call goes through
 
 **Who sees what** (customers will follow these rules when built):
 
-| Portal / role | Users page | Businesses page | Leads (enquiries) |
-|---|---|---|---|
-| Management Super Admin | All users. Manages everyone except Super Admins and themselves. | Yes: create and edit | All |
-| Management Admin | All users (all installers). Manages Management-only Admin/Staff users. | No | All |
-| Management Staff | No | No | All |
-| Installer Admin | Only users of their own business. Manages them. | No | Only those matching their business's type |
-| Installer Staff | No | No | Only those matching their business's type |
+| Portal / role | Users page | Businesses page | Business settings | Leads (see and email) |
+|---|---|---|---|---|
+| Management Super Admin | All users except Super Admins. Edits them all except themselves. | Yes: create and edit | No | All |
+| Management Admin | All users except Super Admins. Edits them all except themselves. | No | No | All |
+| Management Staff | No | No | No | All |
+| Installer Admin | Users of their own business, except Super Admins. Edits them all except themselves. | No | Their own business | Only those matching their business's type |
+| Installer Staff | No | No | No | Only those matching their business's type |
+
+Everyone can edit their own profile (name, phone, picture; not email).
 
 Nobody can give out the Super Admin role from the UI (only `users:create`).
 
@@ -291,8 +347,9 @@ app/
 │                        UserManagementScope (who may see/change which users), ManagedUser (account + canManage),
 │                        LeadScope (which enquiries a user sees as leads)
 ├── Console/Commands/    Artisan commands (users:create)
-├── Data/                Input value objects from requests to services (UserDetails, BusinessDetails, EnquiryDetails)
+├── Data/                Input value objects from requests to services (UserDetails, BusinessDetails, EnquiryDetails, ProfileDetails)
 ├── Contracts/           Interfaces only
+│   ├── Files/           FileStorageInterface
 │   ├── Mail/            MailerInterface, MailTransportInterface
 │   └── Mappers/         MapperInterface (shared reads) + one interface per entity
 ├── Doctrine/            EntityManagerFactory, SchemaAssetsFilter (bootstrapping only)
@@ -300,7 +357,7 @@ app/
 │   └── Migrations/      SchemaMigration + TableBlueprint (database-agnostic migrations),
 │                        ListedMigrationFinder + MigrationOrder (descriptive names, configured order)
 ├── Entities/            Doctrine entities (= tables): User, UserPermission, Portal, Role, Business,
-│                        HomeImprovement, Enquiry, ManagementPermission, PasswordResetToken, CaughtEmail
+│                        HomeImprovement, Enquiry, Profile, ManagementPermission, PasswordResetToken, CaughtEmail
 │   └── Concerns/        Shared entity traits: HasIntegerId, HasUuid, HasCreatedAt, HasUpdatedAt
 ├── Enums/               PortalType, RoleType (values = seeded row ids in portals / roles), Ability (what a permission allows)
 ├── Exceptions/          Domain exceptions that render their own JSON (FieldErrorException base)
@@ -311,32 +368,36 @@ app/
 │   ├── Requests/        FormRequest validation (shape only — no DB rules): SaveUserRequest, SaveBusinessRequest, … + Concerns/PasswordRules
 │   └── Resources/       Entity → JSON (UserResource, UserAccountResource, AuthSessionResource, PortalPermissionResource, BusinessResource,
 │                        LeadResource, HomeImprovementResource, …)
-├── Mail/                Mailer (wrapper), MailMessage, MailAddress
+├── Files/               StoredFile + Drivers/LaravelDiskStorage (behind FileStorageInterface)
+├── Mail/                Mailer (wrapper), MailMessage (with replyTo), MailAddress
 │   ├── Drivers/         One class per mail transport
 │   └── Messages/        One class per email (WelcomeEmail, UserInvitationEmail, PasswordResetEmail) + Concerns/
 ├── Mappers/             AbstractMapper + one mapper per entity (ONLY EntityManager users)
 ├── Providers/           Doctrine, DoctrineConsole, Mapper, Mail, Auth service providers
-└── Services/            Business logic (AuthService, PasswordResetService, UserService, BusinessService, EnquiryService,
+└── Services/            Business logic (AuthService, PasswordResetService, UserService, BusinessService, EnquiryService, ProfileService,
                          HomeImprovementService, MailInboxService)
 config/doctrine.php      Connection, entity paths, dev mode, ignored tables, migrations
 config/mailer.php        Active mail driver, driver registry, default sender
+config/files.php         Active file storage driver, driver registry, disk
 database/database.sqlite Local DB (git-ignored)
 database/migrations/     Doctrine migrations with descriptive names; run order set in config/doctrine.php → migration_order
 resources/js/
-├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi, businessesApi, enquiriesApi, leadsApi, mailApi
-├── components/          Reusable UI (AppModal popup, FormSection, FormField [+ multiline], FormSelect, FormRadioGroup,
+├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi, businessesApi, businessSettingsApi,
+│                        enquiriesApi, leadsApi, profileApi, mailApi
+├── components/          Reusable UI (AppModal popup, UserAvatar, FormSection, FormField [+ multiline], FormSelect, FormRadioGroup,
 │                        AlertMessage, PageHeader, EmptyState)
 │   ├── layout/          AppHeader, AppFooter, SideNav
 │   ├── portal/          Shared portal widgets (PortalWelcome)
+│   ├── profile/         ProfileModal (the nav cog: name, phone, picture)
 │   ├── users/           UserFormFields (Add/Edit user popup fields)
 │   └── businesses/      BusinessFormFields (Add/Edit business popup fields)
 ├── composables/         useAuth (shared session state), useRequest (loading/errors)
 ├── config.js            Runtime settings from <meta> tags (app name, inbox enabled)
 ├── layouts/             SimpleLayout (sign-in pages, inbox), PortalLayout (left nav)
-├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ BusinessesPage), installer/,
+├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ BusinessesPage), installer/ (+ BusinessSettingsPage),
 │                        portal/ (LeadsPage, UsersPage: shared by portals), EnquiryPage (public), InboxPage
 ├── router/index.js      Routes + auth guard; PORTALS generates /{portal}/home, /leads and per-portal `pages` (meta.ability)
-└── utils/               Pure helpers (formatDate)
+└── utils/               Pure helpers (formatDate, truncate)
 resources/views/app.blade.php  Single Blade shell that mounts Vue
 routes/api.php           JSON API under /api (web middleware: session + CSRF)
 routes/web.php           Catch-all → Vue app (excludes /api and /up)
@@ -422,7 +483,8 @@ final class CreateLeadsTable extends SchemaMigration
   `id` (auto-increment), `uuidId` (UUID primary key), `string`, `text`,
   `json`, `integer`, `boolean` (optional `default:`), `uuid`, `dateTime`, `createdAt`, `updatedAt`,
   `foreignId` / `foreignUuid` (column + index + foreign key; `onDelete`
-  defaults to `CASCADE`, optional `nullable:`), `unique`, `index`, `required`,
+  defaults to `CASCADE`, optional `nullable:`, and `unique:` on
+  `foreignUuid` for a one-to-one link), `unique`, `index`, `required`,
   `nullable`, `dropColumn`, `dropIndex`, `dropForeignKey`. If something is
   missing, **add it to `TableBlueprint`**
   rather than writing SQL in a migration.
@@ -474,6 +536,10 @@ final class CreateLeadsTable extends SchemaMigration
 | 8 | `CreateBusinessesTable` | Creates `businesses` (UUID id, business_name, primary_contact_name, primary_contact_email, phone, address, postcode, `type` → home_improvements RESTRICT; all required) |
 | 9 | `AddBusinessToUserPermissions` | Adds nullable `business_id` → businesses RESTRICT to `user_permissions`. Not on `users`: rebuilding `users` on SQLite would cascade-delete permissions |
 | 10 | `CreateEnquiriesTable` | Creates `enquiries` (id, name, email, phone, `home_improvement_id` → home_improvements RESTRICT, details nullable text, created_at) |
+| 11 | `AddAvatarPathToUsers` | Adds nullable `avatar_path` to `users` (in place, no rebuild) |
+| 12 | `AddLeadEmailToBusinesses` | Adds nullable `lead_email` to `businesses` (NULL = use the primary contact email) |
+| 13 | `AddReplyToToCaughtEmails` | Adds nullable `reply_to_address`, `reply_to_name` to `caught_emails` |
+| 14 | `CreateProfilesTable` | Creates `profiles` (UUID v4 id; `user_id` → users CASCADE, unique; name, phone_number nullable; `portal_access` → portals, `role` → roles, `business` → businesses nullable, all RESTRICT; created_at). Fills one row per existing user from their first permission |
 
 ### Add an API endpoint
 Service method (uses mapper interfaces) → FormRequest (if input) → Resource
@@ -524,10 +590,15 @@ test → `resources/js/api/<thing>Api.js` method.
 - **SQLite table rebuilds:** SQLite can't alter most columns in place, so DBAL
   rebuilds the table (copy → `DROP TABLE` → recreate → copy back). With foreign
   keys on, that `DROP` cascade-deletes rows in every table pointing at it.
-  `SchemaMigration::alterTable()` **aborts** such a migration with an
-  explanation. Make the change additive (e.g. a nullable column), or alter
-  the parent table before child tables reference it (as `AddUserAuthentication`
-  does). PostgreSQL and MySQL alter in place, so they aren't affected.
+  - `SchemaMigration::alterTable()` **aborts** such a migration, with an
+    explanation, when a table pointing at it **has rows**. With empty
+    referencing tables the rebuild is harmless, so rolling back an empty
+    database works.
+  - Adding a plain **nullable column** (no index, no foreign key) is done in
+    place with `ALTER TABLE … ADD COLUMN`, with no rebuild: prefer that.
+  - Otherwise alter the parent table before child tables reference it (as
+    `AddUserAuthentication` does).
+  - PostgreSQL and MySQL alter in place, so they aren't affected.
 - **Migrations run against the database that's connected.** Tests use
   SchemaTool for speed, and `Tests\Feature\Database\MigrationsTest` runs the
   real migrations, so both paths are checked.

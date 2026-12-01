@@ -173,7 +173,8 @@ final class TableBlueprint
     }
 
     /**
-     * UUID column + index + foreign key to "$references(id)".
+     * UUID column + index + foreign key to "$references(id)". With
+     * unique: true the index is unique, for a one-to-one link (#[OneToOne]).
      */
     public function foreignUuid(
         string $column,
@@ -182,9 +183,10 @@ final class TableBlueprint
         string $indexName,
         ReferentialAction $onDelete = ReferentialAction::CASCADE,
         bool $nullable = false,
+        bool $unique = false,
     ): self {
         return $this->uuid($column, $nullable)
-            ->foreignKey($column, $references, $constraintName, $indexName, $onDelete);
+            ->foreignKey($column, $references, $constraintName, $indexName, $onDelete, $unique);
     }
 
     /*
@@ -280,8 +282,10 @@ final class TableBlueprint
         string $constraintName,
         string $indexName,
         ReferentialAction $onDelete,
+        bool $unique = false,
     ): self {
-        $this->index($indexName, $column);
+        // A one-to-one link (#[OneToOne]) gets a unique index, others a plain one.
+        $unique ? $this->unique($indexName, $column) : $this->index($indexName, $column);
 
         $this->editor->addForeignKeyConstraint(
             ForeignKeyConstraint::editor()

@@ -55,6 +55,7 @@ final readonly class UserService
         private RolesMapperInterface $roles,
         private BusinessesMapperInterface $businesses,
         private PasswordResetService $passwordReset,
+        private ProfileService $profiles,
         private MailerInterface $mailer,
         private Hasher $hasher,
         private UrlGenerator $urls,
@@ -271,7 +272,7 @@ final readonly class UserService
     /**
      * Brings the user's user_permissions rows in line with $access: keeps
      * matching rows, changes roles and businesses, adds missing portals,
-     * removes the rest.
+     * removes the rest. Then updates the user's profile to match.
      *
      * @param list<PortalAccess> $access
      */
@@ -321,7 +322,12 @@ final readonly class UserService
             ));
         }
 
-        return new UserAccount($user, $this->permissions->findForUser($user));
+        $permissions = $this->permissions->findForUser($user);
+
+        // The profile mirrors the user's access (portal, role, business).
+        $this->profiles->syncAccess($user, $permissions);
+
+        return new UserAccount($user, $permissions);
     }
 
     private static function sameBusiness(?Business $a, ?Business $b): bool

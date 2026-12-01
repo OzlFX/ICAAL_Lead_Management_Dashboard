@@ -83,6 +83,10 @@ onMounted(loadEmails);
             <dl class="meta">
                 <dt>From</dt>
                 <dd>{{ recipientList([selected.from]) }}</dd>
+                <template v-if="selected.replyTo">
+                    <dt>Reply to</dt>
+                    <dd>{{ recipientList([selected.replyTo]) }}</dd>
+                </template>
                 <dt>To</dt>
                 <dd>{{ recipientList(selected.to) }}</dd>
                 <dt>Caught</dt>

@@ -27,7 +27,7 @@ final class AuthSessionResource extends JsonResource
         $default = $this->resource->permissionFor($this->resource->defaultPortal());
 
         return [
-            'user' => new UserResource($this->resource->user),
+            'user' => new ProfileResource($this->resource),
             'portal' => new PortalPermissionResource($default),
             'portals' => PortalPermissionResource::collection($this->resource->permissions),
         ];

@@ -54,6 +54,45 @@ final class MigrationsTest extends TestCase
     }
 
     #[Test]
+    public function existingUsersGetAProfileFromTheirFirstPermission(): void
+    {
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\AddReplyToToCaughtEmails',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        $this->connection()->insert('users', [
+            'id' => '00000000-0000-4000-8000-000000000001',
+            'email' => 'old@example.com',
+            'password' => 'hash',
+            'created_at' => '2026-01-01 00:00:00',
+        ]);
+
+        // Management (portal 1) and Installer (portal 2): the profile takes portal 1.
+        foreach ([[2, 3, '00000000-0000-4000-8000-0000000000a2'], [1, 2, '00000000-0000-4000-8000-0000000000a1']] as [$portal, $role, $id]) {
+            $this->connection()->insert('user_permissions', [
+                'id' => $id,
+                'user_id' => '00000000-0000-4000-8000-000000000001',
+                'portal_id' => $portal,
+                'role_id' => $role,
+            ]);
+        }
+
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        self::assertEquals(
+            [['user_id' => '00000000-0000-4000-8000-000000000001', 'portal_access' => 1, 'role' => 2, 'business' => null, 'name' => null]],
+            $this->connection()->fetchAllAssociative('SELECT user_id, portal_access, role, business, name FROM profiles'),
+        );
+        self::assertMatchesRegularExpression(
+            '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
+            (string) $this->connection()->fetchOne('SELECT id FROM profiles'),
+        );
+        self::assertSame([], $this->schemaDifferences());
+    }
+
+    #[Test]
     public function homeImprovementsAreSeeded(): void
     {
         $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
@@ -112,18 +151,49 @@ final class MigrationsTest extends TestCase
     {
         $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
 
-        // Making a column required on SQLite rebuilds "users"; the DROP inside
-        // that rebuild would cascade-delete password_reset_tokens and
-        // user_permissions rows.
+        // A user with a permission: the rows a rebuild of "users" would delete.
+        $this->connection()->insert('users', [
+            'id' => '00000000-0000-4000-8000-000000000001',
+            'email' => 'kept@example.com',
+            'password' => 'hash',
+            'created_at' => '2026-01-01 00:00:00',
+        ]);
+        $this->connection()->insert('user_permissions', [
+            'id' => '00000000-0000-4000-8000-000000000002',
+            'user_id' => '00000000-0000-4000-8000-000000000001',
+            'portal_id' => 1,
+            'role_id' => 3,
+        ]);
+
+        $this->expectException(AbortMigration::class);
+        $this->expectExceptionMessageMatches('/cascade-delete rows in: user_permissions\./');
+
+        $this->rebuildUsers();
+    }
+
+    #[Test]
+    public function aSqliteRebuildIsAllowedWhenNothingWouldBeLost(): void
+    {
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        // Same rebuild, but no table pointing at "users" has rows.
+        $this->rebuildUsers();
+
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Making a column nullable on SQLite rebuilds "users"; the DROP inside
+     * that rebuild empties every table pointing at it.
+     */
+    private function rebuildUsers(): void
+    {
         $migration = new class ($this->connection(), new NullLogger()) extends SchemaMigration {
             public function up(Schema $schema): void
             {
                 $this->alterTable($schema, 'users', static fn (TableBlueprint $t) => $t->nullable('email'));
             }
         };
-
-        $this->expectException(AbortMigration::class);
-        $this->expectExceptionMessageMatches('/cascade-delete rows in: password_reset_tokens, user_permissions/');
 
         $migration->up($this->connection()->createSchemaManager()->introspectSchema());
     }

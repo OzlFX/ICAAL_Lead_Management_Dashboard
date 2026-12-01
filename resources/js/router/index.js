@@ -40,7 +40,14 @@ const PORTALS = [
     {
         type: 'installer',
         home: () => import('@/pages/installer/InstallerHomePage.vue'),
-        pages: [usersPage],
+        pages: [
+            usersPage,
+            {
+                path: 'business',
+                component: () => import('@/pages/installer/BusinessSettingsPage.vue'),
+                meta: { title: 'Business settings', nav: 'Business settings', ability: 'manage-own-business' },
+            },
+        ],
     },
 ];
 

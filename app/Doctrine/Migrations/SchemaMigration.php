@@ -39,6 +39,13 @@ abstract class SchemaMigration extends AbstractMigration
     private array $dropped = [];
 
     /**
+     * Tables created in this migration.
+     *
+     * @var array<string, true>
+     */
+    private array $created = [];
+
+    /**
      * @param callable(TableBlueprint): TableBlueprint $define
      */
     protected function createTable(string $name, callable $define): void
@@ -50,6 +57,7 @@ abstract class SchemaMigration extends AbstractMigration
         }
 
         $this->tables[$this->key($name)] = $table;
+        $this->created[$this->key($name)] = true;
         // Dropped and recreated in the same migration: it exists again.
         unset($this->dropped[$this->key($name)]);
     }
@@ -92,8 +100,12 @@ abstract class SchemaMigration extends AbstractMigration
     /**
      * SQLite can't alter most columns in place, so DBAL rebuilds the table
      * (copy → DROP TABLE → recreate → copy back). With foreign keys enabled,
-     * that DROP fires ON DELETE CASCADE on every table pointing at it,
-     * silently deleting their rows. Stop before that can happen.
+     * that DROP removes every row first, which cascade-deletes (or, with
+     * RESTRICT, is blocked by) the rows of every table pointing at it.
+     *
+     * Stop before that can happen, i.e. when a referencing table has rows.
+     * With empty referencing tables the rebuild is harmless, so for example
+     * rolling back an empty database still works.
      *
      * @param list<string> $statements
      */
@@ -108,18 +120,40 @@ abstract class SchemaMigration extends AbstractMigration
             fn (string $sql): bool => preg_match('/^DROP TABLE\s+"?' . preg_quote($name, '/') . '"?\s*$/i', $sql) === 1,
         );
 
-        $referencedBy = $this->tablesReferencing($schema, $name);
+        if ($dropsTable === []) {
+            return;
+        }
+
+        $atRisk = array_values(array_filter(
+            $this->tablesReferencing($schema, $name),
+            fn (string $table): bool => $this->hasRows($schema, $table),
+        ));
 
         $this->abortIf(
-            $dropsTable !== [] && $referencedBy !== [],
+            $atRisk !== [],
             sprintf(
                 'On SQLite this change rebuilds "%s", which would cascade-delete rows in: %s. '
                 . 'Split the migration so the referencing tables are dropped/recreated around it, '
                 . 'or make the change additive (e.g. a nullable column).',
                 $name,
-                implode(', ', $referencedBy),
+                implode(', ', $atRisk),
             ),
         );
+    }
+
+    /**
+     * Whether $table already holds rows. Tables created earlier in this
+     * migration don't exist yet (its SQL runs afterwards), so they're empty.
+     */
+    private function hasRows(Schema $schema, string $table): bool
+    {
+        if (! $schema->hasTable($table) || isset($this->created[$this->key($table)])) {
+            return false;
+        }
+
+        $quoted = $this->platform->quoteSingleIdentifier($table);
+
+        return $this->connection->fetchOne("SELECT 1 FROM {$quoted} LIMIT 1") !== false;
     }
 
     /**

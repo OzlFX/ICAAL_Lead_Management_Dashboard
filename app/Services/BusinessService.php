@@ -48,6 +48,18 @@ final readonly class BusinessService
     }
 
     /**
+     * Business settings: the address replies to lead emails go to. Null or
+     * blank goes back to the primary contact email. Called only with the
+     * signed-in admin's own business (AuthService::ownBusiness()).
+     */
+    public function changeLeadEmail(Business $business, ?string $email): Business
+    {
+        $business->changeLeadEmail($email);
+
+        return $this->businesses->update($business);
+    }
+
+    /**
      * @throws EntityNotFoundException
      * @throws InvalidChoiceException for an unknown type
      */

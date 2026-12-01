@@ -8,9 +8,12 @@ use App\Auth\AuthenticatedUser;
 use App\Auth\AuthSession;
 use App\Auth\LeadScope;
 use App\Auth\UserManagementScope;
+use App\Entities\Business;
+use App\Enums\Ability;
 use App\Enums\PortalType;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use App\Contracts\Mappers\ProfilesMapperInterface;
 use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Entities\User;
 use App\Exceptions\InvalidCredentialsException;
@@ -30,6 +33,7 @@ final readonly class AuthService
     public function __construct(
         private StatefulGuard $guard,
         private UserPermissionsMapperInterface $permissions,
+        private ProfilesMapperInterface $profiles,
     ) {
     }
 
@@ -109,11 +113,32 @@ final readonly class AuthService
             ?? throw new AuthorizationException('You do not have access to this portal.');
     }
 
+    /**
+     * The business whose settings the signed-in user may change: their own,
+     * through an Installer permission granting "manage-own-business".
+     *
+     * @throws AuthenticationException
+     * @throws AuthorizationException
+     */
+    public function ownBusiness(): Business
+    {
+        $session = $this->currentSession() ?? throw new AuthenticationException();
+        $permission = $session->permissionFor(PortalType::Installer);
+
+        if ($permission === null || ! Ability::ManageOwnBusiness->allows($permission)) {
+            throw new AuthorizationException("You don't have permission to change this business's settings.");
+        }
+
+        return $permission->getBusiness() ?? throw new AuthorizationException('Your account has no business.');
+    }
+
     private function sessionFor(User $user): ?AuthSession
     {
         $permissions = $this->permissions->findForUser($user);
 
-        return $permissions === [] ? null : new AuthSession($user, $permissions);
+        return $permissions === []
+            ? null
+            : new AuthSession($user, $permissions, $this->profiles->findForUser($user));
     }
 
     private function rejectWithoutPortal(): never

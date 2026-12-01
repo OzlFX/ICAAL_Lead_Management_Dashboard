@@ -5,6 +5,7 @@ import { useAuth } from '@/composables/useAuth';
 import AppFooter from '@/components/layout/AppFooter.vue';
 import AppHeader from '@/components/layout/AppHeader.vue';
 import SideNav from '@/components/layout/SideNav.vue';
+import ProfileModal from '@/components/profile/ProfileModal.vue';
 
 /**
  * Shell for every portal: header (user, portal switcher, sign out), left
@@ -16,6 +17,7 @@ const router = useRouter();
 const auth = useAuth();
 const { user, portals, logout } = auth;
 const signingOut = ref(false);
+const profileOpen = ref(false);
 
 const currentPortal = computed(() => auth.portalAccess(auth.session.value, route.meta.portal));
 
@@ -62,12 +64,14 @@ async function signOut() {
         </AppHeader>
 
         <div class="portal">
-            <SideNav :items="navItems" />
+            <SideNav :items="navItems" :user="user" @edit-profile="profileOpen = true" />
             <main class="portal-main">
                 <RouterView />
             </main>
         </div>
 
         <AppFooter />
+
+        <ProfileModal :open="profileOpen" @close="profileOpen = false" />
     </div>
 </template>

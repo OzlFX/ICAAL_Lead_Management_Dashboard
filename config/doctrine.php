@@ -111,6 +111,10 @@ return [
         Database\Migrations\CreateBusinessesTable::class,
         Database\Migrations\AddBusinessToUserPermissions::class,
         Database\Migrations\CreateEnquiriesTable::class,
+        Database\Migrations\AddAvatarPathToUsers::class,
+        Database\Migrations\AddLeadEmailToBusinesses::class,
+        Database\Migrations\AddReplyToToCaughtEmails::class,
+        Database\Migrations\CreateProfilesTable::class,
     ],
 
 ];

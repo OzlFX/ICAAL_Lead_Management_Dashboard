@@ -161,10 +161,10 @@ A user can have access to both portals.
 
 | Portal / role | Users page | Businesses page |
 |---|---|---|
-| Management Super Admin | All users. Can change everyone except Super Admins and themselves. | Yes |
-| Management Admin | All users. Can change other Management (Admin/Staff) users. | No |
+| Management Super Admin | All users except Super Admins. Can edit them all except themselves. | Yes |
+| Management Admin | All users except Super Admins. Can edit them all except themselves. | No |
 | Management Staff | No | No |
-| Installer Admin | Users of their own business only | No |
+| Installer Admin | Users of their own business (except Super Admins). Can edit them all except themselves. | No |
 | Installer Staff | No | No |
 
 The server enforces all of this. Pages and buttons are hidden for people
@@ -215,6 +215,34 @@ Installer users are then assigned to a business on the Users page.
   - Management users see all of them.
   - Installer users see the enquiries whose home improvement matches their
     business's type. For example, a Solar business sees Solar enquiries.
+- **Message column:** the start of the visitor's message (up to 55
+  characters).
+- **Opening a lead:** click a lead (anywhere on its row) to open a popup.
+  - It shows the full details: name, email, phone, home improvement, when it
+    was received, and the whole message.
+  - Below them is a box to write the client an email.
+  - The email is sent through the site (locally, it lands in
+    http://localhost:8000/inbox).
+  - When the client replies, the reply goes to the business: its primary
+    contact email, or the address set on **Business settings**.
+  - For Management users, replies go to their own email.
+
+### Business settings (Installer Admins)
+
+Open **Business settings** (`/installer/business`) to see your business and
+choose the email address that clients' replies go to. **Edit email address**
+opens a popup. Leave the field empty to use the primary contact email.
+
+### Your profile
+
+The left menu shows who's signed in at the bottom. Click the **cog** to open
+your profile (stored in the `profiles` table).
+- **You can change:** your name and phone number (both optional), and your
+  profile picture (add, change or remove; JPG, PNG or WebP, up to 2 MB).
+- **Shown read-only:** your portal access, role and business, which an
+  administrator sets on the Users page.
+- Your email address can't be changed here.
+- Your picture is stored privately, and nobody else can open it.
 
 ### Forgot password (local mail catcher)
 

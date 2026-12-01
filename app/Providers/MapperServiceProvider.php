@@ -11,6 +11,7 @@ use App\Contracts\Mappers\HomeImprovementsMapperInterface;
 use App\Contracts\Mappers\ManagementPermissionsMapperInterface;
 use App\Contracts\Mappers\PasswordResetTokensMapperInterface;
 use App\Contracts\Mappers\PortalsMapperInterface;
+use App\Contracts\Mappers\ProfilesMapperInterface;
 use App\Contracts\Mappers\RolesMapperInterface;
 use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
@@ -21,6 +22,7 @@ use App\Mappers\HomeImprovementsMapper;
 use App\Mappers\ManagementPermissionsMapper;
 use App\Mappers\PasswordResetTokensMapper;
 use App\Mappers\PortalsMapper;
+use App\Mappers\ProfilesMapper;
 use App\Mappers\RolesMapper;
 use App\Mappers\UserPermissionsMapper;
 use App\Mappers\UsersMapper;
@@ -45,6 +47,7 @@ final class MapperServiceProvider extends ServiceProvider
         BusinessesMapperInterface::class => BusinessesMapper::class,
         HomeImprovementsMapperInterface::class => HomeImprovementsMapper::class,
         EnquiriesMapperInterface::class => EnquiriesMapper::class,
+        ProfilesMapperInterface::class => ProfilesMapper::class,
         CaughtEmailsMapperInterface::class => CaughtEmailsMapper::class,
         PasswordResetTokensMapperInterface::class => PasswordResetTokensMapper::class,
     ];

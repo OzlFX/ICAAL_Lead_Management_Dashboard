@@ -18,6 +18,7 @@ use App\Entities\User;
 use App\Entities\UserPermission;
 use App\Enums\PortalType;
 use App\Enums\RoleType;
+use App\Services\ProfileService;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Illuminate\Contracts\Hashing\Hasher;
@@ -95,12 +96,18 @@ abstract class DoctrineTestCase extends TestCase
         RoleType $role = RoleType::Admin,
         ?Business $business = null,
     ): UserPermission {
-        return $this->app->make(UserPermissionsMapperInterface::class)->insert(new UserPermission(
+        $permissions = $this->app->make(UserPermissionsMapperInterface::class);
+        $permission = $permissions->insert(new UserPermission(
             $user,
             $this->app->make(PortalsMapperInterface::class)->findOrFail($portal->value),
             $this->app->make(RolesMapperInterface::class)->findOrFail($role->value),
             $business,
         ));
+
+        // As in the app: the profile mirrors the user's first permission.
+        $this->app->make(ProfileService::class)->syncAccess($user, $permissions->findForUser($user));
+
+        return $permission;
     }
 
     /**

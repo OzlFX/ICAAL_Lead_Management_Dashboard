@@ -25,6 +25,9 @@ enum Ability: string
     /** Businesses page: Management Super Admins. */
     case ManageBusinesses = 'manage-businesses';
 
+    /** Business settings page (their own business only): Installer (Super) Admins with a business. */
+    case ManageOwnBusiness = 'manage-own-business';
+
     public function allows(UserPermission $permission): bool
     {
         $portal = $permission->portalType();
@@ -37,6 +40,9 @@ enum Ability: string
                     && $permission->getBusiness() !== null,
             },
             self::ManageBusinesses => $portal === PortalType::Management && $role === RoleType::SuperAdmin,
+            self::ManageOwnBusiness => $portal === PortalType::Installer
+                && ($role === RoleType::SuperAdmin || $role === RoleType::Admin)
+                && $permission->getBusiness() !== null,
         };
     }
 

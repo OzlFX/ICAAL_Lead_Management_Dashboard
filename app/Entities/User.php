@@ -46,6 +46,13 @@ class User
     #[ORM\Column(name: 'deleted_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
     private ?DateTimeImmutable $deletedAt = null;
 
+    /**
+     * Where the profile picture is kept in file storage (FileStorageInterface),
+     * never a public URL: it is only served to its owner.
+     */
+    #[ORM\Column(name: 'avatar_path', type: Types::STRING, length: 255, nullable: true)]
+    private ?string $avatarPath = null;
+
     public function __construct(string $email, string $passwordHash)
     {
         $this->changeEmail($email);
@@ -70,6 +77,16 @@ class User
     public function getDeletedAt(): ?DateTimeImmutable
     {
         return $this->deletedAt;
+    }
+
+    public function getAvatarPath(): ?string
+    {
+        return $this->avatarPath;
+    }
+
+    public function changeAvatarPath(?string $path): void
+    {
+        $this->avatarPath = $path;
     }
 
     public function changeEmail(string $email): void
