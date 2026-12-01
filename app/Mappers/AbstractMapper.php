@@ -35,7 +35,7 @@ abstract class AbstractMapper implements MapperInterface
     /**
      * @return T|null
      */
-    public function find(int $id): ?object
+    public function find(int|string $id): ?object
     {
         return $this->entityManager->find($this->entityClass(), $id);
     }
@@ -43,7 +43,7 @@ abstract class AbstractMapper implements MapperInterface
     /**
      * @return T
      */
-    public function findOrFail(int $id): object
+    public function findOrFail(int|string $id): object
     {
         return $this->find($id) ?? throw EntityNotFoundException::for($this->entityClass(), $id);
     }

@@ -103,6 +103,10 @@ return [
     'migration_order' => [
         Database\Migrations\CreateUsersAndCaughtEmailsTables::class,
         Database\Migrations\AddUserAuthentication::class,
+        Database\Migrations\CreatePortalsAndRolesTables::class,
+        Database\Migrations\CreateManagementPermissionsTable::class,
+        Database\Migrations\RecreateUsersTableWithUuids::class,
+        Database\Migrations\CreateUserPermissionsTable::class,
     ],
 
 ];

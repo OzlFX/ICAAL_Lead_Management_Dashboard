@@ -270,6 +270,46 @@ a {
     background: #fff;
 }
 
+.field select,
+.access-row select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: inherit;
+    color: var(--text);
+    background: #fff;
+}
+
+.access-row select:disabled {
+    opacity: 0.7;
+}
+
+/* Portal access checkboxes + role selects (inside a .form-section). */
+.access-fields {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.access-fields legend {
+    margin-bottom: 0.5rem;
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.access-row {
+    display: grid;
+    grid-template-columns: 10rem minmax(10rem, 14rem);
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
+.button-row {
+    display: flex;
+    gap: 0.5rem;
+}
+
 .field input[readonly] {
     background: var(--accent-soft);
 }
@@ -518,6 +558,59 @@ a {
     border-radius: 6px;
     font-family: ui-monospace, Consolas, monospace;
     font-size: 0.9rem;
+}
+
+/* ---------------------------------------------------------------- Tables */
+
+.table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.table th,
+.table td {
+    padding: 0.65rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.table th {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.table-actions {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.table-actions .button + .button {
+    margin-left: 0.5rem;
+}
+
+.badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- Small screens */

@@ -6,6 +6,7 @@ namespace Tests\Feature\Auth;
 
 use App\Contracts\Mappers\CaughtEmailsMapperInterface;
 use App\Contracts\Mappers\PasswordResetTokensMapperInterface;
+use App\Contracts\Mappers\UsersMapperInterface;
 use App\Entities\PasswordResetToken;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
@@ -28,6 +29,16 @@ final class PasswordResetTest extends DoctrineTestCase
             ->assertJsonPath('message', $known);
 
         self::assertCount(1, $this->caughtEmails()->findAll(), 'Only the real account gets an email.');
+    }
+
+    #[Test]
+    public function aDeletedUserGetsNoEmail(): void
+    {
+        $this->app->make(UsersMapperInterface::class)->softDelete($this->createUser());
+
+        $this->postJson('/api/auth/forgot-password', ['email' => 'user@example.com'])->assertOk();
+
+        self::assertCount(0, $this->caughtEmails()->findAll());
     }
 
     #[Test]

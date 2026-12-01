@@ -8,6 +8,7 @@ use App\Contracts\Mail\MailerInterface;
 use App\Contracts\Mappers\PasswordResetTokensMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
 use App\Entities\PasswordResetToken;
+use App\Entities\User;
 use App\Exceptions\InvalidPasswordResetTokenException;
 use App\Mail\Messages\PasswordResetEmail;
 use DateTimeImmutable;
@@ -16,7 +17,8 @@ use Illuminate\Contracts\Routing\UrlGenerator;
 use SensitiveParameter;
 
 /**
- * "Forgot password" flow.
+ * "Forgot password" flow, and the "choose your password" link sent to newly
+ * invited users (the same single-use link).
  *
  * Tokens are random, single-use, expire after $expiryMinutes and are stored
  * only as a SHA-256 hash. Requesting a link never reveals whether an account
@@ -37,17 +39,26 @@ final readonly class PasswordResetService
     }
 
     /**
-     * Emails a reset link if the address belongs to a user; does nothing
-     * otherwise.
+     * Emails a reset link if the address belongs to an active user; does
+     * nothing otherwise.
      */
     public function sendResetLink(string $email): void
     {
-        $user = $this->users->findByEmail($email);
+        $user = $this->users->findActiveByEmail($email);
 
         if ($user === null) {
             return;
         }
 
+        $this->mailer->send(PasswordResetEmail::for($user, $this->createLink($user), $this->expiryMinutes));
+    }
+
+    /**
+     * A new single-use link for $user to set their password. Earlier links
+     * for that user stop working.
+     */
+    public function createLink(User $user): string
+    {
         $this->tokens->deleteForUser($user);
 
         $plainToken = bin2hex(random_bytes(self::TOKEN_BYTES));
@@ -58,11 +69,15 @@ final readonly class PasswordResetService
             expiresAt: new DateTimeImmutable("+{$this->expiryMinutes} minutes"),
         ));
 
-        $this->mailer->send(PasswordResetEmail::for(
-            $user,
-            $this->resetUrl($plainToken, $user->getEmail()),
-            $this->expiryMinutes,
-        ));
+        return $this->urls->to('/reset-password') . '?' . http_build_query([
+            'token' => $plainToken,
+            'email' => $user->getEmail(),
+        ]);
+    }
+
+    public function linkExpiryMinutes(): int
+    {
+        return $this->expiryMinutes;
     }
 
     /**
@@ -73,7 +88,7 @@ final readonly class PasswordResetService
         #[SensitiveParameter] string $plainToken,
         #[SensitiveParameter] string $newPassword,
     ): void {
-        $user = $this->users->findByEmail($email);
+        $user = $this->users->findActiveByEmail($email);
         $token = $this->tokens->findByTokenHash(self::hashToken($plainToken));
 
         if (
@@ -94,13 +109,5 @@ final readonly class PasswordResetService
     private static function hashToken(string $plainToken): string
     {
         return hash('sha256', $plainToken);
-    }
-
-    private function resetUrl(string $plainToken, string $email): string
-    {
-        return $this->urls->to('/reset-password') . '?' . http_build_query([
-            'token' => $plainToken,
-            'email' => $email,
-        ]);
     }
 }

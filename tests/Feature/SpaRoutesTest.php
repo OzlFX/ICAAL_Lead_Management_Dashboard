@@ -23,8 +23,8 @@ final class SpaRoutesTest extends TestCase
             'login' => ['/login'],
             'forgot password' => ['/forgot-password'],
             'reset password' => ['/reset-password?token=abc&email=a@example.com'],
-            'admin home' => ['/admin/home'],
-            'client leads' => ['/client/leads'],
+            'management home' => ['/management/home'],
+            'installer leads' => ['/installer/leads'],
             'inbox' => ['/inbox'],
             'unknown page' => ['/does/not/exist'],
         ];

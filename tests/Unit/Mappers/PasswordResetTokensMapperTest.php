@@ -7,7 +7,6 @@ namespace Tests\Unit\Mappers;
 use App\Contracts\Mappers\PasswordResetTokensMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
 use App\Entities\PasswordResetToken;
-use App\Enums\UserType;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\DoctrineTestCase;
@@ -41,7 +40,7 @@ final class PasswordResetTokensMapperTest extends DoctrineTestCase
     public function deleteForUserOnlyRemovesThatUsersTokens(): void
     {
         $ada = $this->createUser(email: 'ada@example.com');
-        $bob = $this->createUser(UserType::Client, 'bob@example.com');
+        $bob = $this->createUser('bob@example.com');
 
         $this->tokens->insert(new PasswordResetToken($ada, str_repeat('a', 64), new DateTimeImmutable('+1 hour')));
         $this->tokens->insert(new PasswordResetToken($ada, str_repeat('b', 64), new DateTimeImmutable('+1 hour')));

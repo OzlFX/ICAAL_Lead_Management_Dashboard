@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Contracts\Mappers;
+
+use App\Entities\User;
+use App\Entities\UserPermission;
+use App\Enums\PortalType;
+
+/**
+ * Sole point of entry for reading and writing the "user_permissions" table.
+ *
+ * @extends MapperInterface<UserPermission>
+ */
+interface UserPermissionsMapperInterface extends MapperInterface
+{
+    /**
+     * Every portal the user may use, in portal id order.
+     *
+     * @return list<UserPermission>
+     */
+    public function findForUser(User $user): array;
+
+    /**
+     * Permissions of every active (not soft-deleted) user, in one query.
+     *
+     * @return list<UserPermission>
+     */
+    public function findForActiveUsers(): array;
+
+    public function findForUserAndPortal(User $user, PortalType $portal): ?UserPermission;
+
+    public function insert(UserPermission $permission): UserPermission;
+
+    public function update(UserPermission $permission): UserPermission;
+
+    public function delete(UserPermission $permission): void;
+}

@@ -12,9 +12,9 @@ use RuntimeException;
  */
 final class EntityNotFoundException extends RuntimeException
 {
-    public static function for(string $entityClass, int $id): self
+    public static function for(string $entityClass, int|string $id): self
     {
-        return new self(sprintf('%s #%d was not found.', class_basename($entityClass), $id));
+        return new self(sprintf('%s #%s was not found.', class_basename($entityClass), $id));
     }
 
     public function render(): JsonResponse

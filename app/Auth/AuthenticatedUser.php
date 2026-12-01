@@ -29,7 +29,10 @@ final readonly class AuthenticatedUser implements Authenticatable
         return 'id';
     }
 
-    public function getAuthIdentifier(): ?int
+    /**
+     * The user's UUID, stored in the session.
+     */
+    public function getAuthIdentifier(): ?string
     {
         return $this->user->getId();
     }

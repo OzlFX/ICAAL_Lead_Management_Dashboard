@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Entities;
 
 use App\Entities\Concerns\HasCreatedAt;
-use App\Entities\Concerns\HasIntegerId;
 use App\Entities\Concerns\HasUpdatedAt;
-use App\Enums\UserType;
+use App\Entities\Concerns\HasUuid;
+use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
@@ -15,7 +15,11 @@ use Doctrine\ORM\Mapping as ORM;
  * Maps the "users" table. Read and write it only through UsersMapper.
  *
  * Holds a password HASH only. Hashing happens in the services, so the entity
- * has no dependency on a hashing library.
+ * has no dependency on a hashing library. Which portals a user may use, and
+ * with which role, lives in "user_permissions" (UserPermission).
+ *
+ * Users are soft-deleted: the row stays, flagged "deleted", and can no longer
+ * sign in.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'users')]
@@ -23,12 +27,9 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\HasLifecycleCallbacks]
 class User
 {
-    use HasIntegerId;
+    use HasUuid;
     use HasCreatedAt;
     use HasUpdatedAt;
-
-    #[ORM\Column(type: Types::STRING, length: 255)]
-    private string $name;
 
     #[ORM\Column(type: Types::STRING, length: 255)]
     private string $email;
@@ -36,20 +37,19 @@ class User
     #[ORM\Column(name: 'password', type: Types::STRING, length: 255)]
     private string $passwordHash;
 
-    #[ORM\Column(type: Types::STRING, length: 20, enumType: UserType::class)]
-    private UserType $type;
+    /**
+     * false (the default, 0 in the database): active. true: soft-deleted.
+     */
+    #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
+    private bool $deleted = false;
 
-    public function __construct(string $name, string $email, string $passwordHash, UserType $type)
+    #[ORM\Column(name: 'deleted_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?DateTimeImmutable $deletedAt = null;
+
+    public function __construct(string $email, string $passwordHash)
     {
-        $this->rename($name);
         $this->changeEmail($email);
         $this->changePasswordHash($passwordHash);
-        $this->type = $type;
-    }
-
-    public function getName(): string
-    {
-        return $this->name;
     }
 
     public function getEmail(): string
@@ -62,14 +62,14 @@ class User
         return $this->passwordHash;
     }
 
-    public function getType(): UserType
+    public function isDeleted(): bool
     {
-        return $this->type;
+        return $this->deleted;
     }
 
-    public function rename(string $name): void
+    public function getDeletedAt(): ?DateTimeImmutable
     {
-        $this->name = trim($name);
+        return $this->deletedAt;
     }
 
     public function changeEmail(string $email): void
@@ -80,6 +80,21 @@ class User
     public function changePasswordHash(string $passwordHash): void
     {
         $this->passwordHash = $passwordHash;
+    }
+
+    public function markDeleted(DateTimeImmutable $at = new DateTimeImmutable()): void
+    {
+        $this->deleted = true;
+        $this->deletedAt = $at;
+    }
+
+    /**
+     * Back to the default "not deleted" state (deleted false, deleted_at NULL).
+     */
+    public function restore(): void
+    {
+        $this->deleted = false;
+        $this->deletedAt = null;
     }
 
     /**

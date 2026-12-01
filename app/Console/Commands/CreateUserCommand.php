@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Enums\UserType;
+use App\Auth\PortalAccess;
+use App\Enums\PortalType;
+use App\Enums\RoleType;
 use App\Exceptions\DuplicateEntityException;
 use App\Http\Requests\Concerns\PasswordRules;
 use App\Services\UserService;
@@ -16,36 +18,38 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\text;
 
 /**
- * Creates a user account (there is no public sign-up).
+ * Creates a user account with access to one portal (there is no public sign-up).
  *
  *   php artisan users:create
- *   php artisan users:create --name="Jane Doe" --email=jane@example.com --type=admin
+ *   php artisan users:create --email=jane@example.com --portal=management --role=admin
  *
  * The password is always prompted for (hidden) so it never lands in shell history.
  */
 final class CreateUserCommand extends Command
 {
     protected $signature = 'users:create
-        {--name= : Full name}
         {--email= : Email address (used to sign in)}
-        {--type= : User type / portal: admin or client}';
+        {--portal= : Portal the user may use: management or installer}
+        {--role= : Role in that portal: super-admin, admin or staff}';
 
-    protected $description = 'Create a user who can sign in to the Admin or Client portal';
+    protected $description = 'Create a user who can sign in to the Management or Installer portal';
 
     public function handle(UserService $users, ValidatorFactory $validator): int
     {
         $input = [
-            'name' => $this->option('name') ?: text('Name', required: true),
             'email' => $this->option('email') ?: text('Email', required: true),
-            'type' => $this->option('type') ?: select('User type', $this->typeOptions(), UserType::Admin->value),
+            'portal' => $this->option('portal')
+                ?: select('Portal', $this->choices(PortalType::cases()), PortalType::Management->slug()),
+            'role' => $this->option('role')
+                ?: select('Role', $this->choices(RoleType::cases()), RoleType::Staff->slug()),
             'password' => password('Password', required: true, hint: $this->passwordHint()),
             'password_confirmation' => password('Confirm password', required: true),
         ];
 
         $validation = $validator->make($input, [
-            'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255'],
-            'type' => ['required', 'in:' . implode(',', UserType::values())],
+            'portal' => ['required', 'in:' . implode(',', PortalType::slugs())],
+            'role' => ['required', 'in:' . implode(',', RoleType::slugs())],
             'password' => PasswordRules::forNewPassword(),
         ]);
 
@@ -57,13 +61,12 @@ final class CreateUserCommand extends Command
             return self::FAILURE;
         }
 
+        $portal = PortalType::fromSlug($input['portal']);
+        $role = RoleType::fromSlug($input['role']);
+        assert($portal !== null && $role !== null);
+
         try {
-            $user = $users->createUser(
-                $input['name'],
-                $input['email'],
-                $input['password'],
-                UserType::from($input['type']),
-            );
+            $account = $users->createUser($input['email'], $input['password'], [new PortalAccess($portal, $role)]);
         } catch (DuplicateEntityException $e) {
             $this->components->error($e->getMessage());
 
@@ -71,28 +74,31 @@ final class CreateUserCommand extends Command
         }
 
         $this->components->info(sprintf(
-            'Created %s user %s (#%d). They sign in at /login and land on %s.',
-            $user->getType()->label(),
-            $user->getEmail(),
-            $user->getId(),
-            $user->getType()->homePath(),
+            'Created %s (%s) with %s access to the %s portal. They sign in at /login and land on %s.',
+            $account->user->getEmail(),
+            $account->user->getId(),
+            $role->label(),
+            $portal->label(),
+            $portal->homePath(),
         ));
 
         return self::SUCCESS;
     }
 
     /**
-     * @return array<string, string>
+     * @param list<PortalType|RoleType> $cases
+     *
+     * @return array<string, string> slug => label
      */
-    private function typeOptions(): array
+    private function choices(array $cases): array
     {
-        $options = [];
+        $choices = [];
 
-        foreach (UserType::cases() as $type) {
-            $options[$type->value] = $type->label();
+        foreach ($cases as $case) {
+            $choices[$case->slug()] = $case->label();
         }
 
-        return $options;
+        return $choices;
     }
 
     private function passwordHint(): string

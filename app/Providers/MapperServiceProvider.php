@@ -5,10 +5,18 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Contracts\Mappers\CaughtEmailsMapperInterface;
+use App\Contracts\Mappers\ManagementPermissionsMapperInterface;
 use App\Contracts\Mappers\PasswordResetTokensMapperInterface;
+use App\Contracts\Mappers\PortalsMapperInterface;
+use App\Contracts\Mappers\RolesMapperInterface;
+use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
 use App\Mappers\CaughtEmailsMapper;
+use App\Mappers\ManagementPermissionsMapper;
 use App\Mappers\PasswordResetTokensMapper;
+use App\Mappers\PortalsMapper;
+use App\Mappers\RolesMapper;
+use App\Mappers\UserPermissionsMapper;
 use App\Mappers\UsersMapper;
 use Illuminate\Support\ServiceProvider;
 
@@ -24,6 +32,10 @@ final class MapperServiceProvider extends ServiceProvider
      */
     public array $singletons = [
         UsersMapperInterface::class => UsersMapper::class,
+        UserPermissionsMapperInterface::class => UserPermissionsMapper::class,
+        PortalsMapperInterface::class => PortalsMapper::class,
+        RolesMapperInterface::class => RolesMapper::class,
+        ManagementPermissionsMapperInterface::class => ManagementPermissionsMapper::class,
         CaughtEmailsMapperInterface::class => CaughtEmailsMapper::class,
         PasswordResetTokensMapperInterface::class => PasswordResetTokensMapper::class,
     ];

@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-use App\Enums\UserType;
+use App\Enums\PortalType;
+use App\Enums\RoleType;
 use App\Http\Controllers\Api\Auth\PasswordResetController;
 use App\Http\Controllers\Api\Auth\SessionController;
 use App\Http\Controllers\Api\CaughtEmailsController;
 use App\Http\Controllers\Api\PortalHomeController;
+use App\Http\Controllers\Api\UsersController;
 use Illuminate\Support\Facades\Route;
 
 // Every route here is prefixed with /api and runs with the "web" middleware
@@ -29,16 +31,32 @@ Route::prefix('auth')->group(function (): void {
 });
 
 /*
-| Portals: one route group per user type, e.g. /api/admin/..., /api/client/...
-| Only users of that type get in.
+| Portals: one route group per portal, e.g. /api/management/..., /api/installer/...
+| Only users with a user_permissions row for that portal get in.
 */
-foreach (UserType::cases() as $type) {
-    Route::prefix($type->value)
-        ->middleware(['auth', "user.type:{$type->value}"])
+foreach (PortalType::cases() as $portal) {
+    Route::prefix($portal->slug())
+        ->middleware(['auth', "portal:{$portal->slug()}"])
         ->group(function (): void {
             Route::get('/home', [PortalHomeController::class, 'show']);
         });
 }
+
+/*
+| User management: /api/management/users/... Management Super Admins only
+| (the role is checked in the Management portal; no other portal has it).
+*/
+$management = PortalType::Management->slug();
+
+Route::prefix("{$management}/users")
+    ->middleware(['auth', "portal:{$management}", "portal.role:{$management}," . RoleType::SuperAdmin->slug()])
+    ->controller(UsersController::class)
+    ->group(function (): void {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::put('/{id}/access', 'updateAccess')->whereUuid('id');
+        Route::delete('/{id}', 'destroy')->whereUuid('id');
+    });
 
 /*
 | Local mail catcher inbox (development only).

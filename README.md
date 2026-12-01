@@ -134,22 +134,45 @@ There's no public sign-up. Create accounts from the terminal:
 php artisan users:create
 ```
 
-It asks for a name, email, user type (**Admin** or **Client**) and a password,
-which is hidden as you type. Passwords need at least 8 characters, with letters
-and numbers. You can also pass the details as options:
+It asks for an email, a portal (**Management** or **Installer**), a role in
+that portal (**Super Admin**, **Admin** or **Staff**) and a password, which is
+hidden as you type. Passwords need at least 8 characters, with letters and
+numbers. You can also pass the details as options:
 
 ```powershell
-php artisan users:create --name="Jane Doe" --email=jane@example.com --type=admin
+php artisan users:create --email=jane@example.com --portal=management --role=admin
 ```
+
+Portal access is stored in the `user_permissions` table, one row per portal.
+A user can have access to both portals.
 
 ### Sign in
 
 1. Open http://localhost:8000. You'll land on the **sign-in** page.
-2. Sign in with the email and password you just created. Admins are taken to
-   `/admin/home` and clients to `/client/home`. Each portal has a left menu
-   with **Home** and **Leads** (Leads is a placeholder for now).
-3. A user can only open their own portal. Visiting the other one sends them
-   back, and the API refuses it too.
+2. Sign in with the email and password you just created. Management users are
+   taken to `/management/home` and installers to `/installer/home`. Each
+   portal has a left menu with **Home** and **Leads** (Leads is a placeholder
+   for now).
+3. A user can only open the portals they have access to. Visiting another one
+   sends them back, and the API refuses it too. Users with access to both
+   portals land on Management and get a button in the header to switch.
+
+### Manage users (Super Admins)
+
+Super Admins of the **Management** portal get a **Users** page in its left menu
+(`/management/users`). Installer Super Admins don't get one.
+Nobody else sees it, and the API refuses everyone else too. On that page you
+can:
+
+- **Add a user**: enter their email and tick the portals they may use, with a
+  role in each. They're emailed a link to choose their password (open
+  http://localhost:8000/inbox locally).
+- **Edit access**: change their roles, or add and take away portals.
+- **Remove** a user: they can no longer sign in. Adding the same email again
+  brings them back.
+
+You can't remove yourself or change your own access, so you can't lock
+yourself out.
 
 ### Forgot password (local mail catcher)
 
@@ -170,9 +193,17 @@ The repo includes shared VS Code config in `.vscode/`:
 - **Extensions**: open the folder and accept the "Install recommended
   extensions" prompt, or run `Extensions: Show Recommended Extensions`.
   The list is Intelephense, Vue (Official), Laravel, Laravel Pint, EditorConfig,
-  PHPUnit test explorer and PHP Debug. Disable *PHP IntelliSense*
-  (`zobo.php-intellisense`) for this workspace if you have it, as it duplicates
-  Intelephense.
+  PHPUnit test explorer and PHP Debug.
+- **Disable *PHP IntelliSense*** (`zobo.php-intellisense`) for this workspace
+  if you have it. It's also installed by the *PHP Extension Pack*
+  (`xdebug.php-pack`). Its parser predates PHP 8.3, so it reports false
+  `'=' expected` errors on typed class constants
+  (`private const string X = …`), which are valid in the PHP 8.4 this project
+  uses. Intelephense covers everything it did. Go to Extensions → *PHP
+  IntelliSense* → **Disable (Workspace)**, then reload the window.
+- **`jsconfig.json`** tells VS Code that `@/…` imports mean `resources/js/…`
+  (the same alias as `vite.config.js`), so Vue files resolve imports and
+  go-to-definition works.
 - **Formatting**: PHP is formatted to PSR-12 with the project's Pint config on save.
 - **Tasks** (`Terminal → Run Task…`): start the app, run tests, lint, Doctrine
   migrations and schema validation. `Ctrl+Shift+P → Tasks: Run Test Task` runs the tests.
@@ -221,6 +252,10 @@ All settings live in `.env` (see `.env.example` for defaults).
 - **`Vite manifest not found`**: run `npm run build`, or keep `npm run dev` running.
 - **Reset the database:** delete `database/database.sqlite`, then run
   `php artisan migrations:migrate --no-interaction`. This also removes all users.
+- **My users disappeared after migrating**: expected once. The
+  `RecreateUsersTableWithUuids` migration replaces the `users` table (UUID ids,
+  portal access moved to `user_permissions`), so earlier accounts are deleted.
+  Create them again with `php artisan users:create`.
 - **"CSRF token mismatch" (419)**: reload the page. The session cookie expired
   or was cleared.
 - **"Too many attempts" (429)**: sign-in is limited to 5 tries a minute and

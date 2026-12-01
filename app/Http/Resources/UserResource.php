@@ -25,9 +25,7 @@ final class UserResource extends JsonResource
     {
         return [
             'id' => $this->resource->getId(),
-            'name' => $this->resource->getName(),
             'email' => $this->resource->getEmail(),
-            'type' => $this->resource->getType()->value,
             'createdAt' => $this->formatDate($this->resource->getCreatedAt()),
             'updatedAt' => $this->formatDate($this->resource->getUpdatedAt()),
         ];

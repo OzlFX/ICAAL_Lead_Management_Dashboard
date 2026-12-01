@@ -7,13 +7,20 @@ import AppHeader from '@/components/layout/AppHeader.vue';
 import SideNav from '@/components/layout/SideNav.vue';
 
 /**
- * Shell for every portal: header (user + sign out), left navigation, footer.
- * The nav is built from this portal's child routes that have meta.nav.
+ * Shell for every portal: header (user, portal switcher, sign out), left
+ * navigation, footer. The nav is built from this portal's child routes that
+ * have meta.nav.
  */
 const route = useRoute();
 const router = useRouter();
-const { user, portal, logout } = useAuth();
+const auth = useAuth();
+const { user, portals, logout } = auth;
 const signingOut = ref(false);
+
+const currentPortal = computed(() => auth.portalAccess(auth.session.value, route.meta.portal));
+
+// Users with access to more than one portal can jump between them.
+const otherPortals = computed(() => portals.value.filter((portal) => portal.type !== route.meta.portal));
 
 const navItems = computed(() => {
     const portalRoute = route.matched[0];
@@ -21,6 +28,7 @@ const navItems = computed(() => {
     return router
         .getRoutes()
         .filter((r) => r.meta.nav && r.path.startsWith(`${portalRoute.path}/`))
+        .filter((r) => auth.hasRole(currentPortal.value, r.meta.role))
         .map((r) => ({ label: r.meta.nav, to: { name: r.name } }));
 });
 
@@ -38,8 +46,16 @@ async function signOut() {
 
 <template>
     <div class="layout">
-        <AppHeader :subtitle="portal ? `${portal.label} portal` : ''">
-            <span v-if="user" class="app-header-user">{{ user.name }}</span>
+        <AppHeader :subtitle="currentPortal ? `${currentPortal.label} portal` : ''">
+            <span v-if="user" class="app-header-user">{{ user.email }}</span>
+            <RouterLink
+                v-for="portal in otherPortals"
+                :key="portal.type"
+                :to="portal.homePath"
+                class="button button-on-accent"
+            >
+                {{ portal.label }} portal
+            </RouterLink>
             <button type="button" class="button button-on-accent" :disabled="signingOut" @click="signOut">
                 {{ signingOut ? 'Signing out…' : 'Sign out' }}
             </button>

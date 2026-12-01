@@ -2,7 +2,7 @@
 /**
  * Left-hand portal navigation.
  *
- * @prop items  [{ label: 'Home', to: { name: 'admin-home' } }, ...]
+ * @prop items  [{ label: 'Home', to: { name: 'management-home' } }, ...]
  */
 defineProps({
     items: { type: Array, required: true },

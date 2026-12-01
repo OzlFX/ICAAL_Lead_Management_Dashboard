@@ -6,6 +6,8 @@ namespace Tests\Feature\Database;
 
 use App\Doctrine\Migrations\SchemaMigration;
 use App\Doctrine\Migrations\TableBlueprint;
+use App\Enums\PortalType;
+use App\Enums\RoleType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Name\OptionallyQualifiedName;
 use Doctrine\DBAL\Schema\Schema;
@@ -34,6 +36,48 @@ final class MigrationsTest extends TestCase
     }
 
     #[Test]
+    public function portalsAndRolesAreSeededWithTheIdsTheEnumsUse(): void
+    {
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        $portals = array_map(
+            static fn (PortalType $portal): array => ['id' => $portal->value, 'portal_name' => $portal->label()],
+            PortalType::cases(),
+        );
+        $roles = array_map(
+            static fn (RoleType $role): array => ['id' => $role->value, 'role_name' => $role->label()],
+            RoleType::cases(),
+        );
+
+        self::assertEquals($portals, $this->connection()->fetchAllAssociative('SELECT id, portal_name FROM portals ORDER BY id'));
+        self::assertEquals($roles, $this->connection()->fetchAllAssociative('SELECT id, role_name FROM roles ORDER BY id'));
+    }
+
+    #[Test]
+    public function recreatingUsersRemovesTheOldUsersAndTheirTokens(): void
+    {
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\CreateManagementPermissionsTable',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        $this->connection()->insert('users', [
+            'name' => 'Old User',
+            'email' => 'old@example.com',
+            'password' => 'hash',
+            'type' => 'admin',
+            'created_at' => '2026-01-01 00:00:00',
+            'updated_at' => '2026-01-01 00:00:00',
+        ]);
+
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM users'));
+        self::assertSame([], $this->schemaDifferences());
+    }
+
+    #[Test]
     public function migratingDownRemovesEveryTable(): void
     {
         $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
@@ -58,16 +102,17 @@ final class MigrationsTest extends TestCase
         $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
 
         // Making a column required on SQLite rebuilds "users"; the DROP inside
-        // that rebuild would cascade-delete password_reset_tokens rows.
+        // that rebuild would cascade-delete password_reset_tokens and
+        // user_permissions rows.
         $migration = new class ($this->connection(), new NullLogger()) extends SchemaMigration {
             public function up(Schema $schema): void
             {
-                $this->alterTable($schema, 'users', static fn (TableBlueprint $t) => $t->nullable('name'));
+                $this->alterTable($schema, 'users', static fn (TableBlueprint $t) => $t->nullable('email'));
             }
         };
 
         $this->expectException(AbortMigration::class);
-        $this->expectExceptionMessageMatches('/cascade-delete rows in: password_reset_tokens/');
+        $this->expectExceptionMessageMatches('/cascade-delete rows in: password_reset_tokens, user_permissions/');
 
         $migration->up($this->connection()->createSchemaManager()->introspectSchema());
     }

@@ -27,16 +27,16 @@ final class SessionController extends Controller
      */
     public function show(): JsonResponse|AuthSessionResource
     {
-        $user = $this->auth->currentUser();
+        $session = $this->auth->currentSession();
 
-        return $user === null
+        return $session === null
             ? new JsonResponse(['data' => null])
-            : new AuthSessionResource($user);
+            : new AuthSessionResource($session);
     }
 
     public function store(LoginRequest $request): AuthSessionResource
     {
-        $user = $this->auth->login(
+        $session = $this->auth->login(
             $request->string('email')->toString(),
             $request->string('password')->toString(),
         );
@@ -44,7 +44,7 @@ final class SessionController extends Controller
         // New session ID on login prevents session fixation.
         $request->session()->regenerate();
 
-        return new AuthSessionResource($user);
+        return new AuthSessionResource($session);
     }
 
     public function destroy(Request $request): Response

@@ -5,20 +5,34 @@ import { config } from '@/config';
 const SimpleLayout = () => import('@/layouts/SimpleLayout.vue');
 const PortalLayout = () => import('@/layouts/PortalLayout.vue');
 const LeadsPage = () => import('@/pages/portal/LeadsPage.vue');
+const UsersPage = () => import('@/pages/management/UsersPage.vue');
 
 /**
- * One portal per user type. Same nav (Home, Leads) for each; the Home page
- * component differs. Add a portal: add a line to PORTALS.
+ * One entry per portal (App\Enums\PortalType on the server). Same nav (Home,
+ * Leads) for each; the Home page component differs. Add a portal: add a line
+ * to PORTALS. A user may have access to several portals (user_permissions).
  *
  * meta.portal is inherited by child routes and checked by the guard below
- * (the server enforces the same rule on /api/{portal}/...).
+ * (the server enforces the same rule on /api/{portal}/...). meta.role limits
+ * a page to users with that role in the portal: the guard sends others to the
+ * portal's home and the left nav hides it (the server checks it too, with
+ * the "portal.role" middleware).
  */
 const PORTALS = [
-    { type: 'admin', home: () => import('@/pages/admin/AdminHomePage.vue') },
-    { type: 'client', home: () => import('@/pages/client/ClientHomePage.vue') },
+    {
+        type: 'management',
+        home: () => import('@/pages/management/ManagementHomePage.vue'),
+        // Management Super Admins only (API: /api/management/users).
+        pages: [{ path: 'users', component: UsersPage, meta: { title: 'Users', nav: 'Users', role: 'super-admin' } }],
+    },
+    { type: 'installer', home: () => import('@/pages/installer/InstallerHomePage.vue') },
 ];
 
-function portalRoutes({ type, home }) {
+/**
+ * Every portal gets Home and Leads; `pages` adds pages that only exist in
+ * that portal (named `${type}-${path}`).
+ */
+function portalRoutes({ type, home, pages = [] }) {
     return {
         path: `/${type}`,
         component: PortalLayout,
@@ -27,6 +41,7 @@ function portalRoutes({ type, home }) {
             { path: '', redirect: { name: `${type}-home` } },
             { path: 'home', name: `${type}-home`, component: home, meta: { title: 'Home', nav: 'Home' } },
             { path: 'leads', name: `${type}-leads`, component: LeadsPage, meta: { title: 'Leads', nav: 'Leads' } },
+            ...pages.map((page) => ({ ...page, name: `${type}-${page.path}` })),
         ],
     };
 }
@@ -100,8 +115,14 @@ router.beforeEach(async (to) => {
             return { name: 'login', query: { redirect: to.fullPath } };
         }
 
-        if (session.portal.type !== to.meta.portal) {
+        const access = auth.portalAccess(session, to.meta.portal);
+
+        if (!access) {
             return session.portal.homePath;
+        }
+
+        if (!auth.hasRole(access, to.meta.role)) {
+            return access.homePath;
         }
     }
 

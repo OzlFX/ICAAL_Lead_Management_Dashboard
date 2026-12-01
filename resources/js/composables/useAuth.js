@@ -6,8 +6,9 @@ import { authApi } from '@/api/authApi';
  *
  *   const auth = useAuth();
  *   await auth.load();          // fetch once, cached afterwards
- *   auth.user.value?.name
- *   auth.portal.value?.homePath
+ *   auth.user.value?.email
+ *   auth.portal.value?.homePath // where the user lands after sign-in
+ *   auth.portals.value          // every portal they may use, with their role
  */
 const state = reactive({
     session: null,
@@ -44,9 +45,15 @@ async function login(email, password) {
     return state.session;
 }
 
+/**
+ * Always ends the local session, even if the server says there was none to
+ * end (e.g. a 401 because the user was removed meanwhile).
+ */
 async function logout() {
     try {
         await authApi.logout();
+    } catch {
+        // Already signed out on the server: nothing else to do.
     } finally {
         clear();
     }
@@ -58,14 +65,31 @@ function clear() {
 }
 
 /**
+ * The user's access to one portal ({ type, label, homePath, role }), or null
+ * if they have none.
+ */
+function portalAccess(session, type) {
+    return session?.portals.find((portal) => portal.type === type) ?? null;
+}
+
+/**
+ * Whether a portal access entry satisfies a route's meta.role (no role
+ * required → always true).
+ */
+function hasRole(access, role) {
+    return !role || access?.role.slug === role;
+}
+
+/**
  * Where to send a user after sign-in. Honours a requested path only if it is
- * inside their own portal (prevents open redirects and cross-portal hops).
+ * inside one of their own portals (prevents open redirects and hops into a
+ * portal they can't use).
  */
 function landingPath(session, requested) {
-    const home = session.portal.homePath;
-    const portalPrefix = `/${session.portal.type}/`;
+    const allowed =
+        typeof requested === 'string' && session.portals.some((portal) => requested.startsWith(`/${portal.type}/`));
 
-    return typeof requested === 'string' && requested.startsWith(portalPrefix) ? requested : home;
+    return allowed ? requested : session.portal.homePath;
 }
 
 export function useAuth() {
@@ -73,10 +97,13 @@ export function useAuth() {
         session: computed(() => state.session),
         user: computed(() => state.session?.user ?? null),
         portal: computed(() => state.session?.portal ?? null),
+        portals: computed(() => state.session?.portals ?? []),
         load,
         login,
         logout,
         clear,
+        portalAccess,
+        hasRole,
         landingPath,
     };
 }

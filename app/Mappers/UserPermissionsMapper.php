@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mappers;
+
+use App\Contracts\Mappers\UserPermissionsMapperInterface;
+use App\Entities\User;
+use App\Entities\UserPermission;
+use App\Enums\PortalType;
+
+/**
+ * @extends AbstractMapper<UserPermission>
+ */
+final class UserPermissionsMapper extends AbstractMapper implements UserPermissionsMapperInterface
+{
+    protected function entityClass(): string
+    {
+        return UserPermission::class;
+    }
+
+    public function findForUser(User $user): array
+    {
+        /** @var list<UserPermission> */
+        return $this->select('e')
+            ->addSelect('p', 'r')
+            ->join('e.portal', 'p')
+            ->join('e.role', 'r')
+            ->where('e.user = :user')
+            ->setParameter('user', $user)
+            ->orderBy('p.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    public function findForActiveUsers(): array
+    {
+        /** @var list<UserPermission> */
+        return $this->select('e')
+            ->addSelect('u', 'p', 'r')
+            ->join('e.user', 'u')
+            ->join('e.portal', 'p')
+            ->join('e.role', 'r')
+            ->where('u.deleted = false')
+            ->orderBy('p.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    public function findForUserAndPortal(User $user, PortalType $portal): ?UserPermission
+    {
+        return $this->findOneBy(['user' => $user, 'portal' => $portal->value]);
+    }
+
+    public function insert(UserPermission $permission): UserPermission
+    {
+        $this->save($permission);
+
+        return $permission;
+    }
+
+    public function update(UserPermission $permission): UserPermission
+    {
+        $this->save($permission);
+
+        return $permission;
+    }
+
+    public function delete(UserPermission $permission): void
+    {
+        $this->remove($permission);
+    }
+}

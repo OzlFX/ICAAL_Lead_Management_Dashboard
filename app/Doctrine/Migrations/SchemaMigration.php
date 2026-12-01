@@ -50,6 +50,8 @@ abstract class SchemaMigration extends AbstractMigration
         }
 
         $this->tables[$this->key($name)] = $table;
+        // Dropped and recreated in the same migration: it exists again.
+        unset($this->dropped[$this->key($name)]);
     }
 
     /**

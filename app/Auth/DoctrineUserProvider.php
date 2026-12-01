@@ -24,11 +24,11 @@ final readonly class DoctrineUserProvider implements UserProvider
 
     public function retrieveById($identifier): ?AuthenticatedUser
     {
-        if (! is_numeric($identifier)) {
+        if (! is_string($identifier) || $identifier === '') {
             return null;
         }
 
-        $user = $this->users->find((int) $identifier);
+        $user = $this->users->findActive($identifier);
 
         return $user === null ? null : new AuthenticatedUser($user);
     }
@@ -53,7 +53,7 @@ final readonly class DoctrineUserProvider implements UserProvider
             return null;
         }
 
-        $user = $this->users->findByEmail($email);
+        $user = $this->users->findActiveByEmail($email);
 
         return $user === null ? null : new AuthenticatedUser($user);
     }

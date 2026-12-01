@@ -9,9 +9,9 @@ use App\Http\Resources\AuthSessionResource;
 use App\Services\AuthService;
 
 /**
- * Data for a portal's Home page. Routes are registered once per user type
- * and guarded by the "user.type" middleware, so a user only reaches their own
- * portal's endpoint.
+ * Data for a portal's Home page. Routes are registered once per portal and
+ * guarded by the "portal" middleware, so a user only reaches the portals
+ * they have a permission for.
  */
 final class PortalHomeController extends Controller
 {
@@ -21,6 +21,6 @@ final class PortalHomeController extends Controller
 
     public function show(): AuthSessionResource
     {
-        return new AuthSessionResource($this->auth->currentUser());
+        return new AuthSessionResource($this->auth->currentSession());
     }
 }
