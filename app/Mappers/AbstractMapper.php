@@ -35,7 +35,7 @@ abstract class AbstractMapper implements MapperInterface
     /**
      * @return T|null
      */
-    public function find(int $id): ?object
+    public function find(int|string $id): ?object
     {
         return $this->entityManager->find($this->entityClass(), $id);
     }
@@ -43,7 +43,7 @@ abstract class AbstractMapper implements MapperInterface
     /**
      * @return T
      */
-    public function findOrFail(int $id): object
+    public function findOrFail(int|string $id): object
     {
         return $this->find($id) ?? throw EntityNotFoundException::for($this->entityClass(), $id);
     }
@@ -113,20 +113,51 @@ abstract class AbstractMapper implements MapperInterface
     }
 
     /**
-     * Bulk DELETE of every row for this entity. Detaches loaded instances so
-     * the identity map does not hand back deleted rows.
+     * Bulk DELETE of every row for this entity.
      */
     protected function removeAll(): int
     {
-        $deleted = (int) $this->entityManager
-            ->createQueryBuilder()
-            ->delete($this->entityClass(), 'e')
-            ->getQuery()
-            ->execute();
+        return $this->removeWhere();
+    }
 
-        $this->entityManager->clear();
+    /**
+     * Bulk DELETE of rows matching a DQL condition on alias "e", e.g.
+     * removeWhere('e.user = :user', ['user' => $user]).
+     *
+     * Detaches this mapper's loaded entities so the identity map cannot hand
+     * back deleted rows. Entities of other types stay managed.
+     *
+     * @param array<string, mixed> $parameters
+     */
+    protected function removeWhere(?string $condition = null, array $parameters = []): int
+    {
+        $query = $this->entityManager
+            ->createQueryBuilder()
+            ->delete($this->entityClass(), 'e');
+
+        if ($condition !== null) {
+            $query->where($condition);
+        }
+
+        foreach ($parameters as $name => $value) {
+            $query->setParameter($name, $value);
+        }
+
+        $deleted = (int) $query->getQuery()->execute();
+
+        $this->detachLoadedEntities();
 
         return $deleted;
+    }
+
+    private function detachLoadedEntities(): void
+    {
+        $rootClass = $this->entityManager->getClassMetadata($this->entityClass())->rootEntityName;
+        $identityMap = $this->entityManager->getUnitOfWork()->getIdentityMap();
+
+        foreach ($identityMap[$rootClass] ?? [] as $entity) {
+            $this->entityManager->detach($entity);
+        }
     }
 
     /**

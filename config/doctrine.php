@@ -81,8 +81,36 @@ return [
         ],
         'all_or_nothing' => true,
         'transactional' => true,
-        'check_database_platform' => true,
+        // Off: migrations are database-agnostic (SchemaMigration + TableBlueprint),
+        // so generated files must not be pinned to the platform they were
+        // generated on.
+        'check_database_platform' => false,
         'organize_migrations' => 'none',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Migration order
+    |--------------------------------------------------------------------------
+    |
+    | Migrations have plain descriptive names, so this list (first to last)
+    | decides the order they run in. Every class in database/migrations must
+    | be listed. Always ADD new migrations to the END; never reorder or remove
+    | entries that have already run anywhere.
+    |
+    */
+
+    'migration_order' => [
+        Database\Migrations\CreateUsersAndCaughtEmailsTables::class,
+        Database\Migrations\AddUserAuthentication::class,
+        Database\Migrations\CreatePortalsAndRolesTables::class,
+        Database\Migrations\CreateManagementPermissionsTable::class,
+        Database\Migrations\RecreateUsersTableWithUuids::class,
+        Database\Migrations\CreateUserPermissionsTable::class,
+        Database\Migrations\CreateHomeImprovementsTable::class,
+        Database\Migrations\CreateBusinessesTable::class,
+        Database\Migrations\AddBusinessToUserPermissions::class,
+        Database\Migrations\CreateEnquiriesTable::class,
     ],
 
 ];

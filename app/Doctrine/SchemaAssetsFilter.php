@@ -8,14 +8,16 @@ use Doctrine\DBAL\Schema\AbstractAsset;
 
 /**
  * Hides tables that have no entity (e.g. Doctrine Migrations' own version
- * table) from schema tooling such as orm:validate-schema.
+ * table) from the ORM's schema tooling, so `orm:validate-schema` doesn't
+ * report them.
  *
- * Doctrine Migrations must still see its table, so the filter is disabled
- * while a migrations:* command runs (see DoctrineConsoleServiceProvider).
+ * OFF by default and switched on only while an orm:* command runs (see
+ * DoctrineConsoleServiceProvider). Doctrine Migrations must always see its
+ * own table, so the safe default is "hide nothing".
  */
 final class SchemaAssetsFilter
 {
-    private bool $enabled = true;
+    private bool $enabled = false;
 
     /**
      * @param list<string> $ignoredTables
@@ -35,8 +37,8 @@ final class SchemaAssetsFilter
         return ! in_array($name, $this->ignoredTables, true);
     }
 
-    public function disable(): void
+    public function enable(): void
     {
-        $this->enabled = false;
+        $this->enabled = true;
     }
 }

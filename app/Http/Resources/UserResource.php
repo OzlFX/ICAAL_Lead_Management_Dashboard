@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
+ * Public view of a user. Never includes the password hash.
+ *
  * @property-read User $resource
  */
 final class UserResource extends JsonResource
@@ -23,7 +25,6 @@ final class UserResource extends JsonResource
     {
         return [
             'id' => $this->resource->getId(),
-            'name' => $this->resource->getName(),
             'email' => $this->resource->getEmail(),
             'createdAt' => $this->formatDate($this->resource->getCreatedAt()),
             'updatedAt' => $this->formatDate($this->resource->getUpdatedAt()),

@@ -126,11 +126,105 @@ php artisan serve
 npm run dev
 ```
 
-### Try it out
+### Create a user
 
-1. Go to **Users** and add a user. This writes through `UsersMapper` → Doctrine → SQLite.
-2. Go to **Mail inbox**. The welcome email sent through the mail wrapper is
-   there, caught by the local mail catcher.
+There's no public sign-up. Create accounts from the terminal:
+
+```powershell
+php artisan users:create
+```
+
+It asks for an email, a portal (**Management** or **Installer**), a role in
+that portal (**Super Admin**, **Admin** or **Staff**) and a password, which is
+hidden as you type. Passwords need at least 8 characters, with letters and
+numbers. You can also pass the details as options:
+
+```powershell
+php artisan users:create --email=jane@example.com --portal=management --role=admin
+```
+
+Portal access is stored in the `user_permissions` table, one row per portal.
+A user can have access to both portals.
+
+### Sign in
+
+1. Open http://localhost:8000. You'll land on the **sign-in** page.
+2. Sign in with the email and password you just created. Management users are
+   taken to `/management/home` and installers to `/installer/home`. Each
+   portal has a left menu with **Home** and **Leads** (Leads is a placeholder
+   for now).
+3. A user can only open the portals they have access to. Visiting another one
+   sends them back, and the API refuses it too. Users with access to both
+   portals land on Management and get a button in the header to switch.
+
+### Who can do what
+
+| Portal / role | Users page | Businesses page |
+|---|---|---|
+| Management Super Admin | All users. Can change everyone except Super Admins and themselves. | Yes |
+| Management Admin | All users. Can change other Management (Admin/Staff) users. | No |
+| Management Staff | No | No |
+| Installer Admin | Users of their own business only | No |
+| Installer Staff | No | No |
+
+The server enforces all of this. Pages and buttons are hidden for people
+who can't use them, and the API refuses them too. Any user id outside your
+scope is "not found". The same goes for leads:
+- Management users see every enquiry.
+- Installer users see only the enquiries that match their business's type.
+
+Customers (still to come) will follow the same rules.
+
+### Manage users
+
+Open **Users** in the left menu (`/management/users` or `/installer/users`):
+
+- **Add user** opens a popup. Enter the email, pick the portal (radio
+  buttons) and a role (Admin or Staff), and for Installer users their
+  business. They're emailed a link to choose their password (open
+  http://localhost:8000/inbox locally).
+- **Edit user** opens the same popup to change the email, portal, role or
+  business.
+- **Remove** stops the user signing in. Adding the same email again brings
+  them back.
+
+You can't edit or remove your own account, and nobody can give out the Super
+Admin role from the page. Use `php artisan users:create` for that.
+
+### Manage businesses (Management Super Admins)
+
+Open **Businesses** (`/management/businesses`). **Add business** and **Edit**
+open a popup with these fields, all required:
+- business name;
+- **type** (Solar, Boiler, Air Conditioning, Conservatory, Bathroom, Kitchen
+  or General);
+- primary contact name and email;
+- phone;
+- address and postcode.
+
+Installer users are then assigned to a business on the Users page.
+
+### Enquiries and leads
+
+- **Enquiry form:** http://localhost:8000/enquiry is public, so no sign-in is
+  needed. Visitors give their name, email and phone number, choose a home
+  improvement from the dropdown, and can add up to 2000 characters of
+  details. Each IP address can send 5 enquiries a minute.
+- **Leads page:** every enquiry appears here (`/management/leads`,
+  `/installer/leads`).
+  - Management users see all of them.
+  - Installer users see the enquiries whose home improvement matches their
+    business's type. For example, a Solar business sees Solar enquiries.
+
+### Forgot password (local mail catcher)
+
+1. On the sign-in page, click **Forgot password?**, enter the email and submit.
+2. Nothing is really sent. Open http://localhost:8000/inbox to see the email.
+3. Click **Reset password** in the email, choose a new password, and sign in.
+
+Reset links expire after 60 minutes (`AUTH_PASSWORD_RESET_EXPIRE`), work once,
+and stop working when a newer link is requested. The inbox is turned off
+automatically when `APP_ENV=production`.
 
 ---
 
@@ -141,9 +235,17 @@ The repo includes shared VS Code config in `.vscode/`:
 - **Extensions**: open the folder and accept the "Install recommended
   extensions" prompt, or run `Extensions: Show Recommended Extensions`.
   The list is Intelephense, Vue (Official), Laravel, Laravel Pint, EditorConfig,
-  PHPUnit test explorer and PHP Debug. Disable *PHP IntelliSense*
-  (`zobo.php-intellisense`) for this workspace if you have it, as it duplicates
-  Intelephense.
+  PHPUnit test explorer and PHP Debug.
+- **Disable *PHP IntelliSense*** (`zobo.php-intellisense`) for this workspace
+  if you have it. It's also installed by the *PHP Extension Pack*
+  (`xdebug.php-pack`). Its parser predates PHP 8.3, so it reports false
+  `'=' expected` errors on typed class constants
+  (`private const string X = …`), which are valid in the PHP 8.4 this project
+  uses. Intelephense covers everything it did. Go to Extensions → *PHP
+  IntelliSense* → **Disable (Workspace)**, then reload the window.
+- **`jsconfig.json`** tells VS Code that `@/…` imports mean `resources/js/…`
+  (the same alias as `vite.config.js`), so Vue files resolve imports and
+  go-to-definition works.
 - **Formatting**: PHP is formatted to PSR-12 with the project's Pint config on save.
 - **Tasks** (`Terminal → Run Task…`): start the app, run tests, lint, Doctrine
   migrations and schema validation. `Ctrl+Shift+P → Tasks: Run Test Task` runs the tests.
@@ -160,7 +262,7 @@ The repo includes shared VS Code config in `.vscode/`:
 | Run tests | `composer test` |
 | Fix code style (PSR-12) | `composer lint` |
 | Check code style | `composer lint:check` |
-| Generate a migration after changing entities | `php artisan migrations:diff` |
+| Generate a migration after changing entities | `php artisan migrations:diff`, then rename it to what it does (e.g. `CreateLeadsTable`) and add it to the end of `migration_order` in `config/doctrine.php` before running it (see CLAUDE.md, "Migration naming and order") |
 | Apply migrations | `php artisan migrations:migrate` |
 | Migration status | `php artisan migrations:status` |
 | Check entity mapping matches the database | `php artisan orm:validate-schema` |
@@ -178,6 +280,9 @@ All settings live in `.env` (see `.env.example` for defaults).
 | `DOCTRINE_DEV_MODE` | `true` | In-memory metadata cache; set `false` in production |
 | `MAILER_DRIVER` | `local_catcher` | Which mail transport sits behind the mail wrapper |
 | `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | `no-reply@icaal.local` / app name | Default sender |
+| `MAIL_INBOX_ENABLED` | on unless `APP_ENV=production` | Show the local mail inbox at `/inbox` |
+| `AUTH_PASSWORD_RESET_EXPIRE` | `60` | Minutes a password reset link stays valid |
+| `APP_URL` | `http://localhost:8000` | Base URL, used in links in emails sent from the command line |
 
 ---
 
@@ -188,7 +293,15 @@ All settings live in `.env` (see `.env.example` for defaults).
 - **`No application encryption key has been specified`**: run `php artisan key:generate`.
 - **`Vite manifest not found`**: run `npm run build`, or keep `npm run dev` running.
 - **Reset the database:** delete `database/database.sqlite`, then run
-  `php artisan migrations:migrate --no-interaction`.
+  `php artisan migrations:migrate --no-interaction`. This also removes all users.
+- **My users disappeared after migrating**: expected once. The
+  `RecreateUsersTableWithUuids` migration replaces the `users` table (UUID ids,
+  portal access moved to `user_permissions`), so earlier accounts are deleted.
+  Create them again with `php artisan users:create`.
+- **"CSRF token mismatch" (419)**: reload the page. The session cookie expired
+  or was cleared.
+- **"Too many attempts" (429)**: sign-in is limited to 5 tries a minute and
+  reset requests to 3 a minute. Wait a minute.
 - **Windows: Composer ignores `^` in a version you typed**: PowerShell and
   `composer.bat` strip it. Quote the constraint and use `~`
   (`composer require "vendor/pkg:~1.2"`), or edit `composer.json` directly.

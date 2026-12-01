@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Doctrine;
 
+use Doctrine\DBAL\Driver\AbstractSQLiteDriver\Middleware\EnableForeignKeys;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -46,12 +47,26 @@ final class EntityManagerFactory
         $ormConfig->enableNativeLazyObjects(true);
         $ormConfig->setSchemaAssetsFilter($this->schemaAssetsFilter);
 
+        if ($this->isSqlite($config['connection'])) {
+            // SQLite ignores FOREIGN KEY / ON DELETE CASCADE unless enabled
+            // per connection.
+            $ormConfig->setMiddlewares([new EnableForeignKeys()]);
+        }
+
         $connection = DriverManager::getConnection(
             $this->connectionParameters($config['connection']),
             $ormConfig,
         );
 
         return new EntityManager($connection, $ormConfig);
+    }
+
+    /**
+     * @param array<string, mixed> $connection
+     */
+    private function isSqlite(array $connection): bool
+    {
+        return in_array($connection['driver'] ?? null, ['pdo_sqlite', 'sqlite3'], true);
     }
 
     /**

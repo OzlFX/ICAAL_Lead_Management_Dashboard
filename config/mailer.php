@@ -48,4 +48,16 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'ICAAL')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Local mail inbox
+    |--------------------------------------------------------------------------
+    |
+    | The /inbox page and /api/mail/inbox endpoints show caught emails,
+    | including password reset links. They are switched off in production.
+    |
+    */
+
+    'inbox_enabled' => (bool) env('MAIL_INBOX_ENABLED', env('APP_ENV', 'production') !== 'production'),
+
 ];

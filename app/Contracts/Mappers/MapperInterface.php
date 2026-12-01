@@ -18,14 +18,14 @@ interface MapperInterface
     /**
      * @return T|null
      */
-    public function find(int $id): ?object;
+    public function find(int|string $id): ?object;
 
     /**
      * @return T
      *
      * @throws \App\Exceptions\EntityNotFoundException
      */
-    public function findOrFail(int $id): object;
+    public function findOrFail(int|string $id): object;
 
     /**
      * @return list<T>

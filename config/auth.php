@@ -62,18 +62,11 @@ return [
     */
 
     'providers' => [
+        // Users are loaded through UsersMapper (Doctrine), never Eloquent.
+        // The "doctrine" driver is registered in App\Providers\AuthServiceProvider.
         'users' => [
-            // Authentication is not implemented yet. When it is, register a custom
-            // UserProvider backed by App\Contracts\Mappers\UsersMapperInterface
-            // (Eloquent is not used in this project).
-            'driver' => 'eloquent',
-            'model' => env('AUTH_MODEL'),
+            'driver' => 'doctrine',
         ],
-
-        // 'users' => [
-        //     'driver' => 'database',
-        //     'table' => 'users',
-        // ],
     ],
 
     /*
@@ -95,12 +88,13 @@ return [
     |
     */
 
+    // Laravel's password broker is NOT used (its token table bypasses the
+    // mappers). App\Services\PasswordResetService reads "expire" from here;
+    // tokens are stored through PasswordResetTokensMapper.
     'passwords' => [
         'users' => [
             'provider' => 'users',
-            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
-            'throttle' => 60,
+            'expire' => (int) env('AUTH_PASSWORD_RESET_EXPIRE', 60),
         ],
     ],
 

@@ -47,6 +47,36 @@ final class MailInboxApiTest extends DoctrineTestCase
         $this->getJson('/api/mail/inbox/999')->assertNotFound();
     }
 
+    #[Test]
+    public function theInboxIsUnavailableWhenDisabled(): void
+    {
+        config(['mailer.inbox_enabled' => false]);
+        $this->sendEmail('Secret reset link');
+
+        $this->getJson('/api/mail/inbox')->assertNotFound();
+        $this->deleteJson('/api/mail/inbox')->assertNotFound();
+    }
+
+    #[Test]
+    public function theInboxDefaultsToOffInProduction(): void
+    {
+        $config = require base_path('config/mailer.php');
+
+        self::assertTrue($config['inbox_enabled'], 'Enabled in the testing environment.');
+
+        putenv('APP_ENV=production');
+        $_ENV['APP_ENV'] = $_SERVER['APP_ENV'] = 'production';
+
+        try {
+            $production = require base_path('config/mailer.php');
+        } finally {
+            putenv('APP_ENV=testing');
+            $_ENV['APP_ENV'] = $_SERVER['APP_ENV'] = 'testing';
+        }
+
+        self::assertFalse($production['inbox_enabled']);
+    }
+
     private function sendEmail(string $subject): void
     {
         $this->app->make(MailerInterface::class)
