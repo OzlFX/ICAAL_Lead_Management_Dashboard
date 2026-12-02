@@ -22,7 +22,7 @@ const list = useRequest();
 const saving = useRequest({ visibleFields: [...TEXT_FIELDS, 'typeId'] });
 
 const modal = reactive({ open: false, business: null, form: {} });
-const modalTitle = computed(() => (modal.business ? `Edit ${modal.business.businessName}` : 'Add a business'));
+const modalTitle = computed(() => (modal.business ? `Edit ${modal.business.businessName}` : 'Add A Business'));
 
 async function load() {
     const result = await list.run(() => businessesApi.list());

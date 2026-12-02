@@ -92,18 +92,21 @@ final class UserManagementTest extends DoctrineTestCase
         $this->actAs($this->superAdmin);
 
         $this->getJson('/api/auth/session')
-            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-businesses']);
+            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-businesses', 'allocate-leads', 'update-lead-status']);
 
         $this->actAs($this->createUser('admin@example.com', PortalType::Management, RoleType::Admin));
-        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['manage-users']);
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['manage-users', 'allocate-leads', 'update-lead-status']);
+
+        $this->actAs($this->createUser('staff@example.com', PortalType::Management, RoleType::Staff));
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['allocate-leads', 'update-lead-status']);
 
         $this->actAs($this->installer('ia@example.com', $this->acme, RoleType::Admin));
         $this->getJson('/api/auth/session')
-            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-own-business'])
+            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-own-business', 'update-lead-status', 'add-lead-notes', 'view-own-business'])
             ->assertJsonPath('data.portals.0.business.name', 'Acme Installs');
 
         $this->actAs($this->installer('is@example.com', $this->acme));
-        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', []);
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['update-lead-status', 'add-lead-notes', 'view-own-business']);
     }
 
     /*

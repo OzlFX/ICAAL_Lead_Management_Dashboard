@@ -12,7 +12,7 @@ import FormSelect from '@/components/FormSelect.vue';
  * for Management and for businesses whose type matches the dropdown.
  */
 const MAX_DETAILS = 2000;
-const FIELDS = ['name', 'email', 'phone', 'homeImprovementId', 'details'];
+const FIELDS = ['name', 'email', 'phone', 'address', 'postcode', 'homeImprovementId', 'details'];
 
 const improvements = ref([]);
 const sentMessage = ref('');
@@ -25,7 +25,7 @@ const improvementOptions = computed(() => improvements.value.map((i) => ({ value
 const detailsHint = computed(() => `${form.details.length} / ${MAX_DETAILS} characters`);
 
 function blankForm() {
-    return { name: '', email: '', phone: '', homeImprovementId: '', details: '' };
+    return { name: '', email: '', phone: '', address: '', postcode: '', homeImprovementId: '', details: '' };
 }
 
 async function send() {
@@ -51,7 +51,7 @@ onMounted(async () => {
 <template>
     <div class="enquiry-card">
         <FormSection
-            title="Make an enquiry"
+            title="Make An Enquiry"
             description="Tell us about the work you'd like done and we'll put you in touch with an installer."
         >
             <AlertMessage v-if="sentMessage" tone="success" :message="sentMessage" />
@@ -79,6 +79,22 @@ onMounted(async () => {
                     type="tel"
                     autocomplete="tel"
                     :errors="sending.fieldErrors.value.phone"
+                />
+                <FormField
+                    id="enquiry-address"
+                    v-model="form.address"
+                    label="Address"
+                    multiline
+                    rows="3"
+                    autocomplete="street-address"
+                    :errors="sending.fieldErrors.value.address"
+                />
+                <FormField
+                    id="enquiry-postcode"
+                    v-model="form.postcode"
+                    label="Postcode"
+                    autocomplete="postal-code"
+                    :errors="sending.fieldErrors.value.postcode"
                 />
                 <FormSelect
                     id="enquiry-improvement"

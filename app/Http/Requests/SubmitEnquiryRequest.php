@@ -28,6 +28,8 @@ final class SubmitEnquiryRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255'],
             'phone' => ['required', 'string', 'max:50', 'regex:/^[0-9+()\-\s]{7,}$/'],
+            'address' => ['required', 'string', 'max:2000'],
+            'postcode' => ['required', 'string', 'max:20'],
             'homeImprovementId' => ['required', 'integer', 'min:1'],
             'details' => ['nullable', 'string', 'max:' . Enquiry::MAX_DETAILS_LENGTH],
         ];
@@ -63,6 +65,8 @@ final class SubmitEnquiryRequest extends FormRequest
             name: $this->string('name')->toString(),
             email: $this->string('email')->toString(),
             phone: $this->string('phone')->toString(),
+            address: $this->string('address')->toString(),
+            postcode: $this->string('postcode')->toString(),
             homeImprovementId: $this->integer('homeImprovementId'),
             details: is_string($details) ? $details : null,
         );

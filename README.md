@@ -151,29 +151,24 @@ A user can have access to both portals.
 1. Open http://localhost:8000. You'll land on the **sign-in** page.
 2. Sign in with the email and password you just created. Management users are
    taken to `/management/home` and installers to `/installer/home`. Each
-   portal has a left menu with **Home** and **Leads** (Leads is a placeholder
-   for now).
+   portal has a left menu with **Home** and **Leads**.
 3. A user can only open the portals they have access to. Visiting another one
    sends them back, and the API refuses it too. Users with access to both
    portals land on Management and get a button in the header to switch.
 
 ### Who can do what
 
-| Portal / role | Users page | Businesses page |
-|---|---|---|
-| Management Super Admin | All users except Super Admins. Can edit them all except themselves. | Yes |
-| Management Admin | All users except Super Admins. Can edit them all except themselves. | No |
-| Management Staff | No | No |
-| Installer Admin | Users of their own business (except Super Admins). Can edit them all except themselves. | No |
-| Installer Staff | No | No |
+| Portal / role | Users page | Businesses page | Leads | Assign leads | Update lead status | Lead notes |
+|---|---|---|---|---|---|---|
+| Management Super Admin | All users except Super Admins. Can edit them all except themselves. | Yes | All | Yes | Reject | Read all |
+| Management Admin | All users except Super Admins. Can edit them all except themselves. | No | All | Yes | Reject | Read all |
+| Management Staff | No | No | All | Yes | Reject | Read all |
+| Installer Admin | Users of their own business (except Super Admins). Can edit them all except themselves. | No | Assigned to their business | No | In Progress, Won, Lost | Add and read their business's; edit and delete their own |
+| Installer Staff | No | No | Assigned to their business | No | In Progress, Won, Lost | Add and read their business's; edit and delete their own |
 
 The server enforces all of this. Pages and buttons are hidden for people
-who can't use them, and the API refuses them too. Any user id outside your
-scope is "not found". The same goes for leads:
-- Management users see every enquiry.
-- Installer users see only the enquiries that match their business's type.
-
-Customers (still to come) will follow the same rules.
+who can't use them, and the API refuses them too. Any user or lead id
+outside your scope is "not found".
 
 ### Manage users
 
@@ -187,6 +182,10 @@ Open **Users** in the left menu (`/management/users` or `/installer/users`):
   business.
 - **Remove** stops the user signing in. Adding the same email again brings
   them back.
+- **Click a user** (anywhere on their row) to see their profile in a popup:
+  picture, name, email, phone, portal and role, business and when they were
+  added. It also has **Edit user** and **Remove** for users you can change.
+  Pictures are only shown to managers who can see that user.
 
 You can't edit or remove your own account, and nobody can give out the Super
 Admin role from the page. Use `php artisan users:create` for that.
@@ -202,36 +201,95 @@ open a popup with these fields, all required:
 - phone;
 - address and postcode.
 
-Installer users are then assigned to a business on the Users page.
+Installer users are then assigned to a business on the Users page. The type
+is shown when assigning leads, but it doesn't decide which leads a business
+sees: Management's assignment does.
 
 ### Enquiries and leads
 
 - **Enquiry form:** http://localhost:8000/enquiry is public, so no sign-in is
-  needed. Visitors give their name, email and phone number, choose a home
-  improvement from the dropdown, and can add up to 2000 characters of
-  details. Each IP address can send 5 enquiries a minute.
-- **Leads page:** every enquiry appears here (`/management/leads`,
-  `/installer/leads`).
-  - Management users see all of them.
-  - Installer users see the enquiries whose home improvement matches their
-    business's type. For example, a Solar business sees Solar enquiries.
+  needed. Signed-in users can also open it with **Make An Enquiry** in the
+  left menu.
+  - Visitors give their name, email, phone number, address and postcode.
+    These are saved as a new **customer**.
+  - They choose a home improvement from the dropdown, and can add up to 2000
+    characters of details.
+  - Each IP address can send 5 enquiries a minute.
+  - Each enquiry records where it came from in its **source**: `form/site`
+    for this form (enquiries sent before this was added were set to it too).
+- **Statuses:** every lead has one of Unallocated, Allocated, In Progress,
+  Won, Lost or Rejected.
+  - New leads are Unallocated.
+  - Assigning a lead makes it Allocated; un-assigning makes it Unallocated
+    again. Assigning it to the business it already has keeps its status.
+  - The installer business it's assigned to moves it on with **Update
+    status** on the Leads page: a popup to choose In Progress, Won or Lost.
+    They can change it again later.
+  - Management can reject any lead with **Reject** (it asks you to confirm).
+    The lead stays with its business, marked Rejected, and the business
+    can't change its status any more. To bring it back, assign it again.
+- **Dashboard:** the Home page has a **Leads** card on the left with your 10
+  newest leads and a **View all leads** button.
+  - Installers with a business also get a card above it with all of their
+    business's details (admins get a **Business Settings** button there).
+  - If you can manage users, a **Users** card sits beside it with the first
+    10 other users you can see (alphabetically, never yourself) and a **View all users** button.
+  - Otherwise the Leads card takes the full width.
+  - Installers with a business get a **Sent Emails** card below them: the 10
+    newest emails their business sent to its leads' customers, with who
+    they went to, the message, who sent it and when. Each business only
+    sees its own (even after a lead moves to another business). Emails sent
+    before this card was added weren't recorded.
+- **Leads page:** `/management/leads` and `/installer/leads`.
+  - Management users see every lead.
+  - Installer users see only the leads assigned to their business.
+  - Everyone can narrow the list with the **Status** and **Source**
+    dropdowns above it (on their own or together). Installers only ever
+    filter their own business's leads, and the Source list only offers
+    sources their leads have. The choices stay in the address (e.g.
+    `/installer/leads?status=won&source=form/site`), so reloading or
+    sharing the link keeps them.
+- **Assigning (Management):** the **Assign** button at the end of a lead
+  opens a popup. Choose the installer business that should get it, or "Not
+  assigned". Only that business will see it.
+- **Source column:** where the enquiry came from (e.g. `form/site`).
 - **Message column:** the start of the visitor's message (up to 55
   characters).
 - **Opening a lead:** click a lead (anywhere on its row) to open a popup.
-  - It shows the full details: name, email, phone, home improvement, when it
-    was received, and the whole message.
+  - It shows the full details: the customer's name, email, phone, address
+    and postcode, the home improvement, status, when it was received, its source, and the
+    whole message.
+  - Under them is the lead's **status history**: each status it was given,
+    when, and by whom.
+    - Management sees all of it.
+    - Installers only see the part from while the lead was theirs, never
+      another business's time with it. Changes made by Management show as
+      "ICAAL".
+    - Leads that existed before history was kept show "Not recorded" for
+      their status at that point.
+  - **Notes:** installers can add notes to their leads with **Add note**
+    (it opens a popup). Each business only sees its own notes, so if a lead
+    moves to another business, the new one doesn't see the old one's.
+    Management can read every note but not add any.
+  - **Your own notes** get **Edit** and **Delete** buttons (each opens a
+    popup). Nobody else can change them, not even your business's admin.
+    Edited notes are marked "edited". Deleting is permanent.
   - Below them is a box to write the client an email.
-  - The email is sent through the site (locally, it lands in
-    http://localhost:8000/inbox).
-  - When the client replies, the reply goes to the business: its primary
-    contact email, or the address set on **Business settings**.
-  - For Management users, replies go to their own email.
+  - The email is sent from the business's **Sender Email** (set on
+    **Business Settings**; by default, its primary contact email), so the
+    client's reply goes straight back there. Locally, it lands in
+    http://localhost:8000/inbox.
+  - Management users' emails are sent from their own email address.
+  - With a real mail provider, each sender's domain will need to be verified
+    with it before it will deliver these emails.
 
-### Business settings (Installer Admins)
+### Business Settings (Installer Admins)
 
-Open **Business settings** (`/installer/business`) to see your business and
-choose the email address that clients' replies go to. **Edit email address**
-opens a popup. Leave the field empty to use the primary contact email.
+Open **Business Settings** (`/installer/business`) to see all of your
+business's details: name, type, primary contact, contact email, phone,
+address, postcode, and **Sender Email**. **Edit sender email** opens a popup
+to choose the address your emails to clients are sent from (their replies
+come back to it). Leave the field empty to use the primary contact email.
 
 ### Your profile
 

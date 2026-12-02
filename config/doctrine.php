@@ -115,6 +115,15 @@ return [
         Database\Migrations\AddLeadEmailToBusinesses::class,
         Database\Migrations\AddReplyToToCaughtEmails::class,
         Database\Migrations\CreateProfilesTable::class,
+        Database\Migrations\CreateCustomersTable::class,
+        Database\Migrations\CreateLeadStatusesTable::class,
+        Database\Migrations\MoveEnquiryContactsToCustomers::class,
+        Database\Migrations\CreateLeadStatusChangesTable::class,
+        Database\Migrations\DropManagementPermissionsTable::class,
+        Database\Migrations\CreateLeadNotesTable::class,
+        Database\Migrations\AddUpdatedAtToLeadNotes::class,
+        Database\Migrations\CreateLeadEmailsTable::class,
+        Database\Migrations\AddSourceToEnquiries::class,
     ],
 
 ];

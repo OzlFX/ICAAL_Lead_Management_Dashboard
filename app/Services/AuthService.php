@@ -114,19 +114,24 @@ final readonly class AuthService
     }
 
     /**
-     * The business whose settings the signed-in user may change: their own,
-     * through an Installer permission granting "manage-own-business".
+     * The signed-in user's own business, through an Installer permission
+     * granting $needed: "view-own-business" to see its details,
+     * "manage-own-business" (the default) to change its settings.
      *
      * @throws AuthenticationException
      * @throws AuthorizationException
      */
-    public function ownBusiness(): Business
+    public function ownBusiness(Ability $needed = Ability::ManageOwnBusiness): Business
     {
         $session = $this->currentSession() ?? throw new AuthenticationException();
         $permission = $session->permissionFor(PortalType::Installer);
 
-        if ($permission === null || ! Ability::ManageOwnBusiness->allows($permission)) {
-            throw new AuthorizationException("You don't have permission to change this business's settings.");
+        if ($permission === null || ! $needed->allows($permission)) {
+            throw new AuthorizationException(
+                $needed === Ability::ManageOwnBusiness
+                    ? "You don't have permission to change this business's settings."
+                    : "You don't have permission to see this business.",
+            );
         }
 
         return $permission->getBusiness() ?? throw new AuthorizationException('Your account has no business.');

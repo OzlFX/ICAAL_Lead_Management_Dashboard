@@ -48,7 +48,7 @@ async function signOut() {
 
 <template>
     <div class="layout">
-        <AppHeader :subtitle="currentPortal ? `${currentPortal.label} portal` : ''">
+        <AppHeader :subtitle="currentPortal ? `${currentPortal.label} Portal` : ''">
             <span v-if="user" class="app-header-user">{{ user.email }}</span>
             <RouterLink
                 v-for="portal in otherPortals"

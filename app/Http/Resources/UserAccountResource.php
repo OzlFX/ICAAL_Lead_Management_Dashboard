@@ -9,26 +9,40 @@ use App\Auth\UserManagementScope;
 use App\Entities\Business;
 use App\Enums\PortalType;
 use App\Enums\RoleType;
+use App\Http\Resources\Concerns\LinksAvatars;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * A user on the Users page: their details, portal access (with role and
- * business), and whether the signed-in manager may edit or remove them.
+ * A user on the Users page: their details, profile (name, phone, picture),
+ * portal access (with role and business), and whether the signed-in manager
+ * may edit or remove them.
  *
  * @property-read ManagedUser $resource
  */
 final class UserAccountResource extends JsonResource
 {
+    use LinksAvatars;
+
     /**
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
     {
         $account = $this->resource->account;
+        $user = $account->user;
+        $profile = $this->resource->profile;
+        $portal = (string) $request->route('portal');
 
         return [
-            ...(new UserResource($account->user))->toArray($request),
+            ...(new UserResource($user))->toArray($request),
+            'profile' => [
+                'name' => $profile?->getName(),
+                'phone' => $profile?->getPhoneNumber(),
+                // Served by this portal's users API, which checks the
+                // manager may see this user.
+                'avatarUrl' => $this->avatarUrl("/api/{$portal}/users/{$user->getId()}/avatar", $user->getAvatarPath()),
+            ],
             'portals' => PortalPermissionResource::collection($account->permissions),
             'canManage' => $this->resource->canManage,
         ];

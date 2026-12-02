@@ -35,7 +35,7 @@ async function resetPassword() {
 
 <template>
     <div class="auth-card">
-        <FormSection title="Choose a new password">
+        <FormSection title="Choose A New Password">
             <AlertMessage v-if="!linkIsComplete" message="This reset link is incomplete. Please request a new one." />
 
             <template v-else-if="doneMessage">

@@ -41,7 +41,7 @@ onMounted(loadEmails);
 
 <template>
     <PageHeader
-        title="Mail inbox"
+        title="Mail Inbox"
         subtitle="Local mail catcher: emails sent by the app are stored here instead of being delivered."
     >
         <template #actions>

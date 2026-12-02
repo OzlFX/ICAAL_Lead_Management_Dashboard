@@ -48,6 +48,27 @@ final readonly class ProfileService
     }
 
     /**
+     * The profiles of several users at once, keyed by user id.
+     *
+     * @param list<User> $users
+     *
+     * @return array<string, Profile>
+     */
+    public function profilesOf(array $users): array
+    {
+        return $this->profiles->findForUsers($users);
+    }
+
+    /**
+     * How $user is shown to others (e.g. on a lead's history and notes):
+     * the name on their profile, else their email address.
+     */
+    public function displayName(User $user): string
+    {
+        return $this->profileOf($user)?->getName() ?? $user->getEmail();
+    }
+
+    /**
      * Name and phone number from the settings popup.
      *
      * @throws EntityNotFoundException if the user has no profile yet

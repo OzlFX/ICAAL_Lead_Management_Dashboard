@@ -6,6 +6,7 @@ namespace Tests\Feature\Database;
 
 use App\Doctrine\Migrations\SchemaMigration;
 use App\Doctrine\Migrations\TableBlueprint;
+use App\Enums\LeadStatusType;
 use App\Enums\PortalType;
 use App\Enums\RoleType;
 use Doctrine\DBAL\Connection;
@@ -89,6 +90,151 @@ final class MigrationsTest extends TestCase
             '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
             (string) $this->connection()->fetchOne('SELECT id FROM profiles'),
         );
+        self::assertSame([], $this->schemaDifferences());
+    }
+
+    #[Test]
+    public function leadStatusesAreSeededWithTheIdsTheEnumUses(): void
+    {
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        $statuses = array_map(
+            static fn (LeadStatusType $s): array => ['id' => $s->value, 'description' => $s->label()],
+            LeadStatusType::cases(),
+        );
+
+        self::assertEquals($statuses, $this->connection()->fetchAllAssociative('SELECT id, description FROM lead_statuses ORDER BY id'));
+    }
+
+    #[Test]
+    public function existingEnquiriesMoveTheirContactDetailsToACustomer(): void
+    {
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\CreateProfilesTable',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        $this->connection()->insert('enquiries', [
+            'name' => 'Old Client',
+            'email' => 'old@client.example',
+            'phone' => '01234 567890',
+            'home_improvement_id' => 1,
+            'details' => 'Panels please',
+            'created_at' => '2026-01-01 00:00:00',
+        ]);
+
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        $row = $this->connection()->fetchAssociative(
+            'SELECT e.details, e.status_id, e.business_id, c.name, c.email, c.phone, c.address, c.postcode '
+            . 'FROM enquiries e JOIN customers c ON c.id = e.customer_id',
+        );
+
+        self::assertEquals([
+            'details' => 'Panels please',
+            'status_id' => 1,
+            'business_id' => null,
+            'name' => 'Old Client',
+            'email' => 'old@client.example',
+            'phone' => '01234 567890',
+            'address' => null,
+            'postcode' => null,
+        ], $row);
+        self::assertSame([], $this->schemaDifferences());
+
+        // And back: the contact details return to the enquiry. Rolling back
+        // AddSourceToEnquiries rebuilds "enquiries" on SQLite, which the guard
+        // refuses while status history points at it, so clear that first.
+        $this->connection()->executeStatement('DELETE FROM lead_status_changes');
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\CreateProfilesTable',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        self::assertSame(
+            ['name' => 'Old Client', 'email' => 'old@client.example', 'phone' => '01234 567890'],
+            $this->connection()->fetchAssociative('SELECT name, email, phone FROM enquiries'),
+        );
+    }
+
+    #[Test]
+    public function existingLeadsGetTheHistoryThatIsKnown(): void
+    {
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\MoveEnquiryContactsToCustomers',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        $this->connection()->insert('customers', [
+            'id' => '00000000-0000-4000-8000-0000000000c1',
+            'name' => 'Old Client',
+            'email' => 'old@client.example',
+            'phone' => '01234 567890',
+        ]);
+
+        // One lead still Unallocated, one that has moved on to Won (status 4).
+        foreach ([1 => 1, 2 => 4] as $id => $status) {
+            $this->connection()->insert('enquiries', [
+                'id' => $id,
+                'customer_id' => '00000000-0000-4000-8000-0000000000c1',
+                'home_improvement_id' => 1,
+                'status_id' => $status,
+                'created_at' => '2026-01-0' . $id . ' 09:00:00',
+            ]);
+        }
+
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT enquiry_id, status_id, business_id, changed_by, portal_id, created_at FROM lead_status_changes ORDER BY enquiry_id, id',
+        );
+
+        self::assertCount(3, $rows);
+        // Both arrived Unallocated, when they were sent.
+        self::assertEquals(['enquiry_id' => 1, 'status_id' => 1, 'created_at' => '2026-01-01 09:00:00'], array_intersect_key($rows[0], array_flip(['enquiry_id', 'status_id', 'created_at'])));
+        self::assertEquals(['enquiry_id' => 2, 'status_id' => 1, 'created_at' => '2026-01-02 09:00:00'], array_intersect_key($rows[1], array_flip(['enquiry_id', 'status_id', 'created_at'])));
+        // The Won lead also gets its current status, with no user or portal.
+        self::assertEquals(['enquiry_id' => 2, 'status_id' => 4, 'business_id' => null, 'changed_by' => null, 'portal_id' => null], array_diff_key($rows[2], ['created_at' => true]));
+        self::assertSame([], $this->schemaDifferences());
+    }
+
+    #[Test]
+    public function existingEnquiriesAreBackfilledAsFromTheForm(): void
+    {
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\CreateLeadEmailsTable',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        $this->connection()->insert('customers', [
+            'id' => '00000000-0000-4000-8000-0000000000c1',
+            'name' => 'Old Client',
+            'email' => 'old@client.example',
+            'phone' => '01234 567890',
+        ]);
+        $this->connection()->insert('enquiries', [
+            'id' => 1,
+            'customer_id' => '00000000-0000-4000-8000-0000000000c1',
+            'home_improvement_id' => 1,
+            'status_id' => 1,
+            'created_at' => '2026-01-01 09:00:00',
+        ]);
+        // A history row pointing at the enquiry: adding the column must not
+        // rebuild "enquiries" (which would cascade-delete it).
+        $this->connection()->insert('lead_status_changes', [
+            'enquiry_id' => 1,
+            'status_id' => 1,
+            'created_at' => '2026-01-01 09:00:00',
+        ]);
+
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        self::assertSame('form/site', $this->connection()->fetchOne('SELECT source FROM enquiries WHERE id = 1'));
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM lead_status_changes'));
         self::assertSame([], $this->schemaDifferences());
     }
 

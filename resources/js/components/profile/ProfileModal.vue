@@ -72,7 +72,7 @@ async function removePicture() {
 </script>
 
 <template>
-    <AppModal :open="open" title="Your profile" @close="emit('close')">
+    <AppModal :open="open" title="Your Profile" @close="emit('close')">
         <div class="form-stack">
             <AlertMessage :message="notice" tone="success" />
 

@@ -17,9 +17,13 @@
     --danger: rgb(180 35 24);
     --success: rgb(27 107 58);
     --backdrop: rgb(15 23 42 / 0.55); /* behind popups */
+    --status-neutral-bg: rgb(238 241 245);
+    --status-good-bg: rgb(229 244 234);
+    --status-bad-bg: rgb(253 236 234);
     --radius: 8px;
     --space: 1rem;
     --focus-ring: 0 0 0 3px rgb(255 255 255 / 0.85), 0 0 0 5px var(--accent-dark);
+    --font-heading: Helvetica, 'Helvetica Neue', Arial, sans-serif;
 
     color-scheme: light;
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -39,6 +43,25 @@ h1,
 h2 {
     margin: 0 0 0.35rem;
     line-height: 1.25;
+}
+
+/*
+ * Every heading, on every page (popup titles and the header's app name too):
+ * Helvetica, bold, each word starting with a capital. Headings are written
+ * in Title Case; capitalize also covers data shown in one (a customer's
+ * name). Never put an email address in a heading: it would be capitalised.
+ */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.app-header-name {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-transform: capitalize;
 }
 
 h1 {
@@ -237,6 +260,34 @@ a {
     object-fit: cover;
 }
 
+/* Users page: picture, name and email in the first column. */
+.user-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.user-cell > span:last-child {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere; /* long emails wrap instead of widening the table */
+}
+
+/* Top of a user's profile popup: big picture, name and access. */
+.profile-summary {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.profile-summary > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
 .profile-picture {
     display: flex;
     align-items: center;
@@ -253,6 +304,124 @@ a {
 .profile-picture-actions .field-hint,
 .profile-picture-actions .field-error {
     flex-basis: 100%;
+}
+
+/* Dashboard: cards on the left, other panels beside them. */
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space);
+    align-items: start;
+}
+
+/*
+ * Details on an information card (e.g. the installer's business): each
+ * label/value pair is one cell. As many cells sit side by side as fit the
+ * width (at least 13rem each), flowing onto more rows as it narrows, down
+ * to one per row. Use <dl class="detail-grid"> with a <div> per pair.
+ */
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0.9rem 1.5rem;
+    margin: 0.75rem 0 1rem;
+}
+
+.detail-grid > div {
+    min-width: 0;
+}
+
+.detail-grid dt {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-bottom: 0.15rem;
+}
+
+.detail-grid dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* A full-width card under the Leads/Users row (e.g. Sent Emails). */
+.panel.dashboard-below {
+    margin-top: var(--space);
+}
+
+/* Only one card (no Users card): Leads takes the full width. */
+.dashboard-grid.dashboard-grid-single {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.dashboard-grid > .panel {
+    margin-bottom: 0;
+}
+
+/* A card's title and button, with a blue line just below them. */
+.dashboard-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 3px solid var(--accent);
+}
+
+.dashboard-card-header h2 {
+    margin: 0;
+}
+
+.card-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.card-list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.card-list-item:last-child {
+    border-bottom: 0;
+}
+
+.card-list-item div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* Lead status labels (LeadStatusBadge). */
+.status-badge {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.status-unallocated {
+    background: var(--status-neutral-bg);
+    color: var(--muted);
+}
+
+.status-won {
+    background: var(--status-good-bg);
+    color: var(--success);
+}
+
+.status-lost,
+.status-rejected {
+    background: var(--status-bad-bg);
+    color: var(--danger);
 }
 
 /* A table row that opens something when clicked (e.g. a lead). */
@@ -292,6 +461,95 @@ a {
 .meta.meta-on-accent dt {
     color: var(--on-accent);
     opacity: 0.85;
+}
+
+/* A lead's status history, inside its details popup (accent background). */
+.status-history {
+    margin: 1.25rem 0;
+}
+
+.status-history h3 {
+    font-size: 1rem;
+    margin: 0 0 0.5rem;
+}
+
+.status-history-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.status-history-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* A lead's notes, inside its details popup (accent background). */
+.lead-notes {
+    margin: 1.25rem 0;
+}
+
+.lead-notes-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.lead-notes-header h3 {
+    font-size: 1rem;
+    margin: 0;
+}
+
+.lead-notes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.lead-notes-list li p {
+    margin: 0 0 0.2rem;
+}
+
+.lead-note-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.lead-note-footer .button-row {
+    gap: 0.4rem;
+}
+
+/* The note being deleted, shown in the confirmation popup. */
+.lead-note-preview {
+    border-left: 3px solid var(--on-accent);
+    padding-left: 0.75rem;
+    opacity: 0.9;
+    margin: 0;
+}
+
+.button.button-small {
+    padding: 0.25rem 0.65rem;
+    font-size: 0.85rem;
+}
+
+.status-history-note {
+    color: var(--on-accent);
+    opacity: 0.85;
+    font-size: 0.875rem;
+    margin: 0;
 }
 
 .portal-main {
@@ -344,6 +602,19 @@ a {
 
 .form-section-title {
     font-size: 1.35rem;
+}
+
+/* A compact accent bar of filters above a list (e.g. Leads by status). */
+.form-section.filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+}
+
+.filter-bar .field {
+    min-width: 14rem;
 }
 
 .form-section-description {
@@ -750,9 +1021,14 @@ a {
     letter-spacing: 0.03em;
 }
 
+/* Row buttons sit side by side, and stack when the table runs out of room. */
 .table-actions {
     text-align: right;
+}
+
+.table-actions .button {
     white-space: nowrap;
+    margin: 0.15rem 0;
 }
 
 .table-actions .button + .button {
@@ -784,6 +1060,10 @@ a {
 @media (max-width: 760px) {
     .portal {
         flex-direction: column;
+    }
+
+    .dashboard-grid {
+        grid-template-columns: 1fr;
     }
 
     .side-nav {

@@ -28,6 +28,28 @@ final class ProfilesMapper extends AbstractMapper implements ProfilesMapperInter
         return $this->findOneBy(['user' => $user]);
     }
 
+    public function findForUsers(array $users): array
+    {
+        if ($users === []) {
+            return [];
+        }
+
+        /** @var list<Profile> $profiles */
+        $profiles = $this->select('p')
+            ->where('p.user IN (:users)')
+            ->setParameter('users', $users)
+            ->getQuery()
+            ->getResult();
+
+        $byUser = [];
+
+        foreach ($profiles as $profile) {
+            $byUser[(string) $profile->getUser()->getId()] = $profile;
+        }
+
+        return $byUser;
+    }
+
     public function insert(Profile $profile): Profile
     {
         $this->save($profile);

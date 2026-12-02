@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Contracts\Mappers\CustomersMapperInterface;
 use App\Contracts\Mappers\EnquiriesMapperInterface;
+use App\Enums\LeadStatusType;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\DoctrineTestCase;
 
 /**
- * The public enquiry form: works without signing in, stores the enquiry,
- * and never returns stored enquiries.
+ * The public enquiry form: works without signing in, stores the sender as a
+ * customer and the enquiry as an Unallocated lead, and never returns stored
+ * enquiries.
  */
 final class EnquiryFormTest extends DoctrineTestCase
 {
@@ -24,7 +27,7 @@ final class EnquiryFormTest extends DoctrineTestCase
     }
 
     #[Test]
-    public function anyoneCanSendAnEnquiry(): void
+    public function anyoneCanSendAnEnquiryAndBecomesACustomer(): void
     {
         $kitchen = $this->homeImprovement('Kitchen');
 
@@ -36,12 +39,30 @@ final class EnquiryFormTest extends DoctrineTestCase
         $stored = $this->enquiries()->findNewestFirst();
 
         self::assertCount(1, $stored);
-        self::assertSame('Sam Smith', $stored[0]->getName());
-        self::assertSame('sam@example.com', $stored[0]->getEmail());
-        self::assertSame('07700 900123', $stored[0]->getPhone());
+        $customer = $stored[0]->getCustomer();
+        self::assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', (string) $customer->getId());
+        self::assertSame('Sam Smith', $customer->getName());
+        self::assertSame('sam@example.com', $customer->getEmail());
+        self::assertSame('07700 900123', $customer->getPhone());
+        self::assertSame("1 Garden Way\nTown", $customer->getAddress());
+        self::assertSame('AB1 2CD', $customer->getPostcode());
+
         self::assertSame('Kitchen', $stored[0]->getHomeImprovement()->getName());
         self::assertSame('A new kitchen, please.', $stored[0]->getDetails());
+        self::assertSame(LeadStatusType::Unallocated, $stored[0]->statusType());
+        // The Make An Enquiry form marks where it came from.
+        self::assertSame('form/site', $stored[0]->getSource());
+        self::assertNull($stored[0]->getBusiness());
         self::assertNotNull($stored[0]->getCreatedAt());
+    }
+
+    #[Test]
+    public function everyEnquiryGetsItsOwnCustomer(): void
+    {
+        $this->postJson('/api/enquiries', $this->enquiry())->assertCreated();
+        $this->postJson('/api/enquiries', $this->enquiry(['name' => 'Someone Else']))->assertCreated();
+
+        self::assertSame(2, $this->app->make(CustomersMapperInterface::class)->count());
     }
 
     #[Test]
@@ -61,6 +82,8 @@ final class EnquiryFormTest extends DoctrineTestCase
             'no name' => [['name' => ''], 'name'],
             'bad email' => [['email' => 'not-an-email'], 'email'],
             'bad phone' => [['phone' => 'call me'], 'phone'],
+            'no address' => [['address' => ''], 'address'],
+            'no postcode' => [['postcode' => ''], 'postcode'],
             'no home improvement' => [['homeImprovementId' => null], 'homeImprovementId'],
             'details over 2000 characters' => [['details' => str_repeat('a', 2001)], 'details'],
         ];
@@ -78,6 +101,7 @@ final class EnquiryFormTest extends DoctrineTestCase
             ->assertJsonValidationErrors([$field]);
 
         self::assertSame(0, $this->enquiries()->count());
+        self::assertSame(0, $this->app->make(CustomersMapperInterface::class)->count());
     }
 
     #[Test]
@@ -87,11 +111,13 @@ final class EnquiryFormTest extends DoctrineTestCase
     }
 
     #[Test]
-    public function anUnknownHomeImprovementIsRejected(): void
+    public function anUnknownHomeImprovementIsRejectedWithoutMakingACustomer(): void
     {
         $this->postJson('/api/enquiries', $this->enquiry(['homeImprovementId' => 999]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.homeImprovementId.0', 'Choose an option from the list.');
+
+        self::assertSame(0, $this->app->make(CustomersMapperInterface::class)->count());
     }
 
     #[Test]
@@ -126,6 +152,8 @@ final class EnquiryFormTest extends DoctrineTestCase
             'name' => 'Sam Smith',
             'email' => 'Sam@Example.com',
             'phone' => '07700 900123',
+            'address' => "1 Garden Way\nTown",
+            'postcode' => 'ab1 2cd',
             'homeImprovementId' => $this->homeImprovement('Solar')->getId(),
             'details' => 'A new kitchen, please.',
             ...$overrides,

@@ -25,6 +25,7 @@ use App\Exceptions\DuplicateEntityException;
 use App\Exceptions\EntityNotFoundException;
 use App\Exceptions\OwnAccountException;
 use App\Exceptions\UserAssignmentException;
+use App\Files\StoredFile;
 use App\Mail\Messages\UserInvitationEmail;
 use App\Mail\Messages\WelcomeEmail;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -63,12 +64,14 @@ final readonly class UserService
     }
 
     /**
-     * Every active user the manager may see, by email, each flagged with
-     * whether the manager may change them.
+     * Every active user the manager may see, alphabetically by email (at
+     * most $limit when given; without the manager themselves when
+     * $othersOnly), each with their profile and flagged with whether the
+     * manager may change them.
      *
      * @return list<ManagedUser>
      */
-    public function listUsers(UserManagementScope $scope): array
+    public function listUsers(UserManagementScope $scope, ?int $limit = null, bool $othersOnly = false): array
     {
         $permissionsByUser = [];
 
@@ -76,17 +79,43 @@ final readonly class UserService
             $permissionsByUser[$permission->getUser()->getId()][] = $permission;
         }
 
+        /** @var list<UserAccount> $visible */
         $visible = [];
 
         foreach ($this->users->findAllActive() as $user) {
             $account = new UserAccount($user, $permissionsByUser[$user->getId()] ?? []);
 
-            if ($scope->canSee($account)) {
-                $visible[] = new ManagedUser($account, $scope->canManage($account));
+            if ($scope->canSee($account) && ! ($othersOnly && $scope->isSelf($account))) {
+                $visible[] = $account;
+
+                if ($limit !== null && count($visible) >= $limit) {
+                    break;
+                }
             }
         }
 
-        return $visible;
+        // One query for every listed user's profile.
+        $profiles = $this->profiles->profilesOf(array_map(static fn (UserAccount $a): User => $a->user, $visible));
+
+        return array_map(
+            static fn (UserAccount $account): ManagedUser => new ManagedUser(
+                $account,
+                $scope->canManage($account),
+                $profiles[(string) $account->user->getId()] ?? null,
+            ),
+            $visible,
+        );
+    }
+
+    /**
+     * A user's profile picture, for a manager who may see them (the Users
+     * page's details popup). Users outside the scope are "not found".
+     *
+     * @throws EntityNotFoundException
+     */
+    public function avatarOf(UserManagementScope $scope, string $userId): ?StoredFile
+    {
+        return $this->profiles->avatar($this->findVisible($scope, $userId)->user);
     }
 
     /**
@@ -155,7 +184,7 @@ final readonly class UserService
             $this->passwordReset->linkExpiryMinutes(),
         ));
 
-        return new ManagedUser($account, $scope->canManage($account));
+        return new ManagedUser($account, $scope->canManage($account), $this->profiles->profileOf($user));
     }
 
     /**
@@ -181,7 +210,7 @@ final readonly class UserService
 
         $account = $this->replaceAccess($user, [$access]);
 
-        return new ManagedUser($account, $scope->canManage($account));
+        return new ManagedUser($account, $scope->canManage($account), $this->profiles->profileOf($user));
     }
 
     /**
@@ -207,12 +236,7 @@ final readonly class UserService
      */
     private function findManageable(UserManagementScope $scope, string $userId, callable $ownAccount): UserAccount
     {
-        $user = $this->users->findActive($userId);
-        $account = $user === null ? null : new UserAccount($user, $this->permissions->findForUser($user));
-
-        if ($account === null || ! $scope->canSee($account)) {
-            throw EntityNotFoundException::for(User::class, $userId);
-        }
+        $account = $this->findVisible($scope, $userId);
 
         if ($scope->isSelf($account)) {
             throw $ownAccount();
@@ -220,6 +244,24 @@ final readonly class UserService
 
         if (! $scope->canManage($account)) {
             throw new AuthorizationException("You can't change this user.");
+        }
+
+        return $account;
+    }
+
+    /**
+     * Loads an active user by id, if the manager may see them. Users outside
+     * the manager's scope are reported as not found.
+     *
+     * @throws EntityNotFoundException
+     */
+    private function findVisible(UserManagementScope $scope, string $userId): UserAccount
+    {
+        $user = $this->users->findActive($userId);
+        $account = $user === null ? null : new UserAccount($user, $this->permissions->findForUser($user));
+
+        if ($account === null || ! $scope->canSee($account)) {
+            throw EntityNotFoundException::for(User::class, $userId);
         }
 
         return $account;

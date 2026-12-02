@@ -5,18 +5,25 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Contracts\Mappers\BusinessesMapperInterface;
+use App\Contracts\Mappers\CustomersMapperInterface;
+use App\Contracts\Mappers\EnquiriesMapperInterface;
 use App\Contracts\Mappers\HomeImprovementsMapperInterface;
+use App\Contracts\Mappers\LeadStatusesMapperInterface;
 use App\Contracts\Mappers\PortalsMapperInterface;
 use App\Contracts\Mappers\RolesMapperInterface;
 use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
 use App\Entities\Business;
+use App\Entities\Customer;
+use App\Entities\Enquiry;
 use App\Entities\HomeImprovement;
+use App\Entities\LeadStatus;
 use App\Entities\Portal;
 use App\Entities\Role;
 use App\Entities\User;
 use App\Entities\UserPermission;
 use App\Enums\PortalType;
+use App\Enums\LeadStatusType;
 use App\Enums\RoleType;
 use App\Services\ProfileService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -159,6 +166,44 @@ abstract class DoctrineTestCase extends TestCase
         foreach (self::HOME_IMPROVEMENTS as $name) {
             $improvements->insert(new HomeImprovement($name));
         }
+
+        $statuses = $this->app->make(LeadStatusesMapperInterface::class);
+
+        foreach (LeadStatusType::cases() as $status) {
+            self::assertSeededId($status->value, $statuses->insert(new LeadStatus($status->label()))->getId());
+        }
+    }
+
+    /**
+     * An enquiry (lead) from a new customer, optionally already assigned to
+     * $business (status Allocated; otherwise Unallocated).
+     */
+    protected function createEnquiry(
+        string $name = 'Sam Client',
+        string $email = 'sam@client.example',
+        string $improvement = 'Solar',
+        ?Business $assignedTo = null,
+        ?string $details = null,
+        string $source = Enquiry::SOURCE_ENQUIRY_FORM,
+    ): Enquiry {
+        $customer = $this->app->make(CustomersMapperInterface::class)->insert(
+            new Customer($name, $email, '01234 567890', "1 Client Road\nTown", 'cl1 1nt'),
+        );
+        $statuses = $this->app->make(LeadStatusesMapperInterface::class);
+
+        $enquiry = new Enquiry(
+            $customer,
+            $this->homeImprovement($improvement),
+            $statuses->findOrFail(LeadStatusType::Unallocated->value),
+            $source,
+            $details,
+        );
+
+        if ($assignedTo !== null) {
+            $enquiry->allocate($assignedTo, $statuses->findOrFail(LeadStatusType::Allocated->value));
+        }
+
+        return $this->app->make(EnquiriesMapperInterface::class)->insert($enquiry);
     }
 
     private static function assertSeededId(int $expected, ?int $actual): void

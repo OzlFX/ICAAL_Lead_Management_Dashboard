@@ -26,6 +26,9 @@ final class BusinessSettingsResource extends JsonResource
             'type' => new HomeImprovementResource($this->resource->getType()),
             'primaryContactName' => $this->resource->getPrimaryContactName(),
             'primaryContactEmail' => $this->resource->getPrimaryContactEmail(),
+            'phone' => $this->resource->getPhone(),
+            'address' => $this->resource->getAddress(),
+            'postcode' => $this->resource->getPostcode(),
             // null = "use the primary contact email"
             'customLeadEmail' => $this->resource->getCustomLeadEmail(),
             'leadEmail' => $this->resource->leadEmail(),

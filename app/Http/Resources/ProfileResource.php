@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Auth\AuthSession;
+use App\Http\Resources\Concerns\LinksAvatars;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -21,6 +22,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 final class ProfileResource extends JsonResource
 {
+    use LinksAvatars;
+
     /**
      * @return array<string, mixed>
      */
@@ -40,7 +43,7 @@ final class ProfileResource extends JsonResource
             'portalAccess' => $portal === null ? null : ['type' => $portal->slug(), 'label' => $portal->label()],
             'role' => $role === null ? null : ['slug' => $role->slug(), 'label' => $role->label()],
             'business' => $business === null ? null : ['id' => $business->getId(), 'name' => $business->getName()],
-            'avatarUrl' => $avatar === null ? null : '/api/profile/avatar?v=' . substr(hash('sha256', $avatar), 0, 12),
+            'avatarUrl' => $this->avatarUrl('/api/profile/avatar', $avatar),
         ];
     }
 }

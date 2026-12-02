@@ -2,8 +2,9 @@
 import UserAvatar from '@/components/UserAvatar.vue';
 
 /**
- * Left-hand portal navigation, with the signed-in user at the bottom and a
- * settings cog that opens their profile popup.
+ * Left-hand portal navigation: the portal's pages, a link to the public
+ * Make An Enquiry form, and the signed-in user at the bottom
+ * with a settings cog that opens their profile popup.
  *
  * @prop items  [{ label: 'Home', to: { name: 'management-home' } }, ...]
  * @prop user   the signed-in user { name, email, avatarUrl } (optional)
@@ -27,6 +28,9 @@ defineEmits(['edit-profile']);
         >
             {{ item.label }}
         </RouterLink>
+
+        <!-- The public enquiry form. -->
+        <RouterLink :to="{ name: 'enquiry' }" class="side-nav-link">Make An Enquiry</RouterLink>
 
         <div v-if="user" class="side-nav-user">
             <UserAvatar :user="user" />

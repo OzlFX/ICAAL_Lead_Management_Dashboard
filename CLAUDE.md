@@ -79,7 +79,8 @@ File storage is the third example. App code uses only
 is chosen in `config/files.php` (`FILES_DRIVER`; today `laravel_disk`, which
 uses the private `local` disk, `storage/app/private`). Files are never given
 public URLs: the app serves each one only to whoever may see it (see the
-profile picture endpoint).
+profile picture endpoints: your own at `/api/profile/avatar`, and the users
+a manager may see at `/api/{portal}/users/{id}/avatar`).
 
 The frontend follows the same rule: every HTTP call goes through
 `resources/js/api/httpClient.js`, wrapped per resource (`usersApi.js`,
@@ -155,45 +156,216 @@ The frontend follows the same rule: every HTTP call goes through
   (`/management/businesses`, `pages/management/BusinessesPage`, API
   `/api/management/businesses`), behind
   `portal.can:management,manage-businesses`: Management Super Admins only.
-  Every business has a **type** (`businesses.type` → `home_improvements.id`),
-  which decides which enquiries it sees as leads.
+  Every business has a **type** (`businesses.type` → `home_improvements.id`).
+  It's shown when assigning leads, but it **no longer decides** which leads a
+  business sees: allocation does (below).
 - **Enquiries and leads:**
   - **Public enquiry form** (`/enquiry`, `pages/EnquiryPage`, no sign-in):
-    name, email, phone, a home improvement (dropdown from `home_improvements`:
-    Solar, Boiler, Air Conditioning, Conservatory, Bathroom, Kitchen, General)
-    and optional details of up to `Enquiry::MAX_DETAILS_LENGTH` (2000)
-    characters. API: `GET /api/enquiries/options` and `POST /api/enquiries`,
-    rate-limited to 5 a minute per IP (`throttle:enquiries`,
-    `AppServiceProvider`). The public API never returns stored enquiries.
+    name, email, phone, address, postcode (all required), a home improvement
+    (dropdown from `home_improvements`: Solar, Boiler, Air Conditioning,
+    Conservatory, Bathroom, Kitchen, General) and optional details of up to
+    `Enquiry::MAX_DETAILS_LENGTH` (2000) characters. API:
+    `GET /api/enquiries/options` and `POST /api/enquiries`, rate-limited to
+    5 a minute per IP (`throttle:enquiries`, `AppServiceProvider`). The public
+    API never returns stored enquiries.
+  - **Source** (`enquiries.source`, required text): where an enquiry came
+    from. The Make An Enquiry form sets `form/site`
+    (`Enquiry::SOURCE_ENQUIRY_FORM`), and the constructor requires one. The
+    Leads API sends it as `source`.
+  - **Customers** (`customers`, `Customer` entity): every enquiry creates a
+    **new** customer row (UUID v4 id, name, email, phone, address, postcode).
+    There's no matching on email, so a public form can never overwrite an
+    existing customer's details. The enquiry points at it with
+    `enquiries.customer_id`. Its name, email and phone are no longer on the
+    enquiry.
+  - **Statuses** (`lead_statuses`, `LeadStatus` entity,
+    `App\Enums\LeadStatusType` with values = seeded ids): Unallocated (1),
+    Allocated (2), In Progress (3), Won (4), Lost (5), Rejected (6), stored in
+    `enquiries.status_id`. New enquiries start Unallocated. Assigning makes a
+    lead Allocated; un-assigning makes it Unallocated. The business it's
+    assigned to then moves it on, and Management can reject it (below).
+  - **Allocation** (`enquiries.business_id`, nullable): Management assigns a
+    lead to an installer business with the **Assign** button on the Leads
+    page (popup).
+    - API `PUT /api/management/leads/{id}/allocation` `{business_id|null}`,
+      behind `portal.can:management,allocate-leads`
+      (`EnquiryService::allocate()`).
+    - Any business can be chosen, whatever its type.
+    - Saving the business the lead already has changes nothing, so the
+      status that business gave it (e.g. Won) is kept. Another business
+      starts it again at Allocated.
+    - The exception is a Rejected lead: assigning it again (even to the same
+      business, or "Not assigned") brings it back as Allocated / Unallocated.
+  - **Updating the status**: API `PUT /api/{portal}/leads/{id}/status`
+    `{status: slug}`, behind `portal.can:{slug},update-lead-status`
+    (`EnquiryService::changeStatus()`).
+    - What each portal may choose is `LeadStatusType::choicesIn()`, held in
+      `LeadScope::$statusChoices` and sent as `meta.statusChoices`. Any
+      other status gives 422, and leads outside `LeadScope` give 404.
+    - **Management** (any role) can set any lead to **Rejected** with the
+      **Reject** button (confirmation popup). The lead keeps its business,
+      and that business sees it as Rejected.
+    - **Installers** (every role whose permission has a business) get an
+      **Update status** button (popup with radio buttons): In Progress,
+      Won, Lost. Any of them can be chosen again later.
+    - **A Rejected lead is locked for installers**
+      (`LeadScope::canChangeStatusOf()`, sent as `meta.lockedStatuses`). They
+      can see it but get 403 if they try to change it, and the button is
+      hidden.
   - **Leads page** (`/{portal}/leads`, shared `pages/portal/LeadsPage`, API
-    `/api/{portal}/leads`): anyone with the portal. **Which** enquiries come
-    back is decided on the server by `App\Auth\LeadScope`
-    (`AuthService::leadScope()`):
-    - Management (any role) sees every enquiry.
-    - Installer users see only enquiries whose home improvement is their
-      business's type, and none if they have no business.
+    `/api/{portal}/leads`, `?limit=` for just the newest few, up to 50):
+    anyone with the portal. **Which** enquiries come back is decided on the
+    server by `App\Auth\LeadScope` (`AuthService::leadScope()`):
+    - Management (any role) sees every enquiry, and can assign and reject them.
+    - Installer users see only enquiries **assigned to their business**, and
+      none if they have no business. They can update their status.
+    - **Status filter** (every role): `?status={slug}` lists only the leads
+      with that status (`ListLeadsRequest::filters()` → `App\Data\LeadFilters`,
+      passed to `EnquiriesMapper::findNewestFirst()` / `findAllocatedTo()`).
+      - It only ever narrows the caller's `LeadScope`, so an installer
+        filtering by any status still gets only their business's leads.
+      - An unknown status gives 422. The options come from
+        `meta.statusFilters`.
+      - The page shows a Status dropdown above the table and keeps the
+        choice in its URL (`/installer/leads?status=won`).
+      - A lead whose status changes out of the filter leaves the list.
+    - **Source filter** (every role): `?source={source}` (e.g. `form/site`)
+      works the same way and combines with the status filter.
+      - The options come from `meta.sourceFilters`: only the sources among
+        the leads the caller may see (`EnquiryService::sourcesFor()`,
+        `EnquiriesMapper::findSources()`), so an installer is never shown a
+        source that only another business's leads have.
+      - An unknown source just lists nothing, and over 255 characters gives
+        422.
+      - The page shows a Source dropdown beside Status, and the URL keeps
+        both (`/installer/leads?status=won&source=form/site`).
 
-    Each row shows the contact's name and an extract of the **Message** (the
-    enquiry's details, at most 55 characters, `utils/truncate`). The whole row
-    is clickable (and keyboard-focusable). It opens a popup with the lead's
-    full details (name, email, phone, home improvement, received, full
-    message) and a box to **email the client**:
+    Each row shows the customer's name, home improvement, **Source**, an extract of the **Message** (the
+    enquiry's details, at most 55 characters, `utils/truncate`) and the
+    status. Management also sees the business and **Assign** and **Reject**
+    buttons; installers with a business see **Update status**. The
+    whole row is clickable (and keyboard-focusable). It opens a popup with
+    the lead's full details (customer name, email, phone, address, postcode,
+    home improvement, status, received, source, full message) and a box to **email
+    the client**:
     `POST /api/{portal}/leads/{id}/email` (`EnquiryService::emailLead()`).
     It checks `LeadScope::canSee()` and answers 404 outside the scope, and
     is rate-limited to 20 a minute per user (`throttle:lead-emails`).
-    - The email (`LeadReplyEmail`) is sent through `MailerInterface` from the
-      site's address, with **Reply-To** set to the business's lead email
-      (`Business::leadEmail()`: the custom `lead_email`, else the primary
-      contact email).
-    - Management users' emails reply to their own address.
-    - The site sends from its own address so a real mail provider will
-      deliver the email. `MailMessage::$replyTo` carries the business
-      address, and the local inbox shows it.
-- **Business settings** (`/installer/business`,
-  `pages/installer/BusinessSettingsPage`, API `/api/installer/business`, behind
-  `portal.can:installer,manage-own-business`): an Installer (Super) Admin
-  changes their own business's lead email. There's no id in the URL: it's
-  always `AuthService::ownBusiness()`.
+    - The email (`LeadReplyEmail`) is sent through `MailerInterface`
+      **from the business's sender email**: `Business::leadEmail()`, which
+      is the custom `lead_email` (shown as "Sender Email" in the UI), else
+      the primary contact email. It's named after the business. No separate
+      Reply-To is set, so the client's reply goes straight back there.
+    - Management users' emails are sent from their own address (with their
+      profile name).
+    - `EnquiryService::senderAddress()` decides the address, and the Leads
+      API sends it as `meta.sender`.
+    - **Before using a real mail provider:** it will only deliver mail "from"
+      domains it's allowed to send for (SPF/DKIM). Each business's sender
+      domain has to be verified with that provider, or the provider has to
+      be set up to relay for them.
+  - **Status history** (`lead_status_changes`, `LeadStatusChange` entity,
+    `LeadStatusChangesMapper`, `LeadHistoryService`): one row each time a
+    lead's status is set. Rows are only ever added.
+    - Each row has the status, the business the lead was with at the time,
+      `changed_by` (→ users, SET NULL) and `portal_id`. Both are NULL for
+      the public enquiry form.
+    - It's recorded by `EnquiryService` on submit, assign and status
+      changes. Saves that change nothing aren't recorded.
+    - Shown at the bottom of the lead's details popup
+      (`components/leads/LeadStatusHistory`). API
+      `GET /api/{portal}/leads/{id}/history`, 404 outside `LeadScope`.
+    - **Management** sees every row, with each person's profile name (else
+      their email).
+    - **Installers** see only the rows from while the lead was **theirs**
+      (`LeadScope::limitedToBusiness()`), so never another business's time
+      with it. Changes made in the Management portal show as **ICAAL**
+      (`LeadScope::seesWhoMade()`).
+    - Other labels: "Enquiry form"; "A removed user"; "Not recorded" for
+      statuses set before history was kept (backfilled by the migration).
+  - **Notes** (`lead_notes`, `LeadNote` entity, `LeadNotesMapper`,
+    `LeadNoteService`): the installer business a lead is allocated to adds
+    notes to it. Each note keeps the business that wrote it and its
+    `author` (→ users, SET NULL). Up to 2000 characters.
+    - Shown in the lead's details popup (`components/leads/LeadNotes`). The
+      **Add note** button opens its own popup on top.
+    - API: `GET /api/{portal}/leads/{id}/notes` (anyone who sees the lead,
+      404 outside `LeadScope`) and `POST` with `{body}`, behind
+      `portal.can:{slug},add-lead-notes` (`meta.canAddNotes`).
+    - **Each business only ever sees its own notes**
+      (`LeadScope::limitedToBusiness()`, as for status history): if the
+      lead moves to another business, the new one sees none of the old
+      one's notes. **Management reads every note** (with the business that
+      wrote it) but can't add any.
+    - Authors show by profile name, else email ("A removed user" once
+      deleted; `ProfileService::displayName()`).
+    - **Only a note's author can edit or delete it**:
+      `PUT|DELETE /api/{portal}/leads/{id}/notes/{noteId}`, same ability.
+      - A note on another lead, or another business's note, gives 404.
+      - A colleague's note (even for their Admin) gives 403.
+      - Each note carries `canManage` (true only on your own), so Edit and
+        Delete only show there. Both open a popup, and Delete asks to
+        confirm.
+      - Delete is permanent.
+      - `updated_at` is NULL until the first edit, and the popup marks
+        edited notes.
+      - Once the lead moves to another business, the author can't reach
+        their note any more.
+  - **Dashboard Leads card** (`components/leads/RecentLeadsCard`, on the left
+    of both Home pages): the 10 newest leads the user may see (same API and
+    scope, `?limit=10`), with name, home improvement, date and status, and a
+    button to the Leads page. It's shown to every role.
+  - **Dashboard layout** (`components/portal/PortalDashboard`, used by both
+    Home pages): the installer's business card on top (when they have
+    `view-own-business`), then Leads on the left and Users beside it, then
+    the Sent Emails card (installers with a business) below them, full width
+    (`.dashboard-below`). Without the Users card, Leads takes the full
+    width (`.dashboard-grid-single`).
+- **Dashboard Users card** (`components/users/RecentUsersCard`): the first
+  10 **other** users alphabetically by email (never your own account:
+  `?others=1`, `UserManagementScope::isSelf()`), with their portal and role
+  (`utils/describeAccess`), and a **View all users** button.
+  - It uses the Users page API (`GET /api/{portal}/users?limit=10&others=1`, the
+    shared `LimitsResults` request trait, up to 50), so it lists exactly the
+    users that page shows.
+  - It's shown only to users whose permission in that portal grants
+    `manage-users` (checked from the session's `abilities`). The API
+    refuses everyone else with 403.
+- **The installer's own business** (API `/api/installer/business`, no id in
+  the URL: always `AuthService::ownBusiness()`):
+  - `GET` needs `view-own-business` (every Installer role whose permission
+    has a business). It returns every detail: name, type, primary contact
+    name and email, phone, address, postcode, and the sender email
+    (`customLeadEmail` / `leadEmail`).
+  - `PUT` (the sender email, stored as `lead_email`) needs `manage-own-business`.
+  - **Dashboard business card** (`components/businesses/OwnBusinessCard`,
+    above the other cards on the installer Home page): all of those
+    details, with a **Business Settings** button for admins.
+  - **Business settings page** (`/installer/business`,
+    `pages/installer/BusinessSettingsPage`, Installer (Super) Admins): the
+    same details and an Edit popup for the sender email.
+  - Both list the details with `components/businesses/BusinessDetails`, so
+    they always match.
+- **Sent emails** (`lead_emails`, `LeadEmail` entity, `LeadEmailsMapper`,
+  `LeadEmailLogService`): the app's own record of every email sent to a
+  lead's customer from the Leads page, whatever mail driver delivers it.
+  Rows are only ever added.
+  - Recorded by `EnquiryService::emailLead()` right after the mailer takes
+    it, so a failed send isn't recorded. Each row has the lead, the business
+    that sent it (NULL from Management), `sent_by` (→ users, SET NULL), the
+    from and to addresses and names, the subject and the message written
+    (without the greeting and signature).
+  - **Dashboard Sent Emails card** (`components/businesses/SentEmailsCard`,
+    below the Leads/Users cards on the installer Home page): the business's
+    10 newest. Each shows who it went to, an extract of the message, the
+    subject, who sent it and when.
+  - API `GET /api/installer/business/emails?limit=10`, behind
+    `view-own-business`, always the signed-in user's own business.
+  - **Each business only ever sees the emails it sent.** It keeps them
+    after a lead moves to another business, and the new business doesn't
+    see them. Management's emails belong to no business, so no installer
+    sees them.
+  - Emails sent before the table existed weren't recorded.
 - **Profile** (the cog under the user at the bottom of the left nav opens
   `components/profile/ProfileModal`). It shows the user's row in
   **`profiles`** (`Profile` entity, `ProfilesMapper`):
@@ -225,7 +397,12 @@ The frontend follows the same rule: every HTTP call goes through
     (Super) Admin whose permission has a business;
   - `manage-businesses`: Management Super Admin;
   - `manage-own-business`: Installer (Super) Admin whose permission has a
-    business.
+    business;
+  - `allocate-leads`: anyone in the Management portal;
+  - `update-lead-status`: anyone in the Management portal (Rejected), or any
+    Installer role whose permission has a business (In Progress, Won, Lost);
+  - `add-lead-notes`: any Installer role whose permission has a business;
+  - `view-own-business`: any Installer role whose permission has a business.
 
   Routes use them through `portal.can:{slug},{ability}`
   (`EnsurePortalAbility`). The session sends each portal's `abilities`, and
@@ -257,6 +434,20 @@ The frontend follows the same rule: every HTTP call goes through
     token as password reset). Adding a removed user's email restores them.
   - Managers can't remove or edit their own account (`OwnAccountException`),
     so nobody can lock themselves out.
+  - **Rows are clickable** (and keyboard-focusable), as on the Leads page.
+    Each opens a read-only **profile popup**: picture, name, email, phone,
+    portal and role, business and date added. It has **Edit user** and
+    **Remove** for users the manager may change; those buttons also stay on
+    the row.
+    - Each listed user carries `profile` (`name`, `phone`, `avatarUrl`),
+      loaded for the whole list in one query (`ProfilesMapper::findForUsers()`,
+      on `ManagedUser`).
+    - Pictures come from `GET /api/{portal}/users/{id}/avatar`
+      (`UserService::avatarOf()`), behind the same `manage-users` ability.
+      It returns 404 for users outside the manager's scope (another
+      business's, Super Admins, removed users) or without a picture. It's
+      served private and `nosniff` (`ServesPrivateFiles`, shared with
+      `/api/profile/avatar`).
 - **Session-cookie auth** through Laravel's session guard. Users are loaded by
   `App\Auth\DoctrineUserProvider` → `UsersMapperInterface` (driver `doctrine`
   in `config/auth.php`). The `User` entity stays framework-free. Laravel sees
@@ -313,13 +504,16 @@ The frontend follows the same rule: every HTTP call goes through
 
 **Who sees what** (customers will follow these rules when built):
 
-| Portal / role | Users page | Businesses page | Business settings | Leads (see and email) |
-|---|---|---|---|---|
-| Management Super Admin | All users except Super Admins. Edits them all except themselves. | Yes: create and edit | No | All |
-| Management Admin | All users except Super Admins. Edits them all except themselves. | No | No | All |
-| Management Staff | No | No | No | All |
-| Installer Admin | Users of their own business, except Super Admins. Edits them all except themselves. | No | Their own business | Only those matching their business's type |
-| Installer Staff | No | No | No | Only those matching their business's type |
+| Portal / role | Users page | Businesses page | Business settings | Leads (see and email) | Assign leads | Update lead status | Lead notes |
+|---|---|---|---|---|---|---|---|
+| Management Super Admin | All users except Super Admins. Edits them all except themselves. | Yes: create and edit | No | All | Yes | Rejected | Read all |
+| Management Admin | All users except Super Admins. Edits them all except themselves. | No | No | All | Yes | Rejected | Read all |
+| Management Staff | No | No | No | All | Yes | Rejected | Read all |
+| Installer Admin | Users of their own business, except Super Admins. Edits them all except themselves. | No | Their own business: see it and change the sender email | Only those assigned to their business | No | In Progress, Won, Lost (not once Rejected) | Add and read their business's; edit and delete their own |
+| Installer Staff | No | No | See their own business (dashboard card), not change it | Only those assigned to their business | No | In Progress, Won, Lost (not once Rejected) | Add and read their business's; edit and delete their own |
+
+Every role sees the dashboard's Leads card, filled with the leads they may see.
+Those with the Users page also get the dashboard's Users card, with the same users.
 
 Everyone can edit their own profile (name, phone, picture; not email).
 
@@ -334,6 +528,21 @@ Nobody can give out the Super Admin role from the UI (only `users:create`).
   (`SideNav`), and **every section that contains form inputs**. Wrap forms in
   `<FormSection>` (text inputs, radio buttons and checkboxes all get white text).
 - Plain content without inputs goes in a white `.panel`.
+- **Headings** on every page (`h1`–`h6`, popup titles and the header's app
+  name) use **Helvetica** (`--font-heading`), bold, with **every word
+  capitalised**. Write them in Title Case ("Business Settings", "Add A
+  User"), and `text-transform: capitalize` covers data shown in them (e.g.
+  a customer's name).
+  - Never put an email address in a heading or popup title, because it
+    would be capitalised. Put it in the description or body instead (as
+    the Edit User popup does).
+- **Information cards** (details rather than a list, e.g. the business
+  card and Business Settings) lay their details out with `<dl class="detail-grid">`
+  and one `<div>` per label/value pair. As many pairs sit side by side as
+  fit (at least 13rem each), flowing onto more rows as the window narrows,
+  down to one per row.
+- **Dashboard cards** have a header row with the title and a button, and a
+  3px accent-blue line just below it (`.dashboard-card-header`).
 - **Every "Add …" and "Edit …" button opens a popup** (`<AppModal>`) holding
   the fields to fill in or change. No inline add/edit forms. The modal body is
   accent-coloured like `<FormSection>`, because it contains inputs.
@@ -344,8 +553,9 @@ Nobody can give out the Super Admin role from the UI (only `users:create`).
 app/
 ├── Auth/                AuthenticatedUser (adapter), DoctrineUserProvider, UserAccount (user + portal permissions),
 │                        AuthSession (signed-in UserAccount), PortalAccess (portal + role + business),
-│                        UserManagementScope (who may see/change which users), ManagedUser (account + canManage),
-│                        LeadScope (which enquiries a user sees as leads)
+│                        UserManagementScope (who may see/change which users), ManagedUser (account + canManage + profile),
+│                        LeadScope (which enquiries a user sees as leads), LeadHistoryEntry (status change + who, as a viewer sees it),
+│                        LeadNoteEntry (note + author name), LeadEmailEntry (sent email + who sent it)
 ├── Console/Commands/    Artisan commands (users:create)
 ├── Data/                Input value objects from requests to services (UserDetails, BusinessDetails, EnquiryDetails, ProfileDetails)
 ├── Contracts/           Interfaces only
@@ -357,12 +567,15 @@ app/
 │   └── Migrations/      SchemaMigration + TableBlueprint (database-agnostic migrations),
 │                        ListedMigrationFinder + MigrationOrder (descriptive names, configured order)
 ├── Entities/            Doctrine entities (= tables): User, UserPermission, Portal, Role, Business,
-│                        HomeImprovement, Enquiry, Profile, ManagementPermission, PasswordResetToken, CaughtEmail
+│                        HomeImprovement, Enquiry, Customer, LeadStatus, Profile,
+│                        LeadStatusChange, LeadNote, LeadEmail, PasswordResetToken, CaughtEmail
 │   └── Concerns/        Shared entity traits: HasIntegerId, HasUuid, HasCreatedAt, HasUpdatedAt
-├── Enums/               PortalType, RoleType (values = seeded row ids in portals / roles), Ability (what a permission allows)
+├── Enums/               PortalType, RoleType, LeadStatusType (values = seeded row ids), Ability (what a permission allows)
 ├── Exceptions/          Domain exceptions that render their own JSON (FieldErrorException base)
 ├── Http/
 │   ├── Controllers/Api/ Thin JSON controllers (Auth/: SessionController, PasswordResetController)
+│   ├── Controllers/Concerns/ ResolvesLeadScope (the caller's LeadScope in the route's portal),
+│   │                    ServesPrivateFiles (private, nosniff file responses, e.g. profile pictures)
 │   ├── Middleware/      EnsurePortalAccess ("portal:management"), EnsurePortalAbility ("portal.can:management,manage-users"),
 │   │                    EnsureMailInboxEnabled ("mail.inbox")
 │   ├── Requests/        FormRequest validation (shape only — no DB rules): SaveUserRequest, SaveBusinessRequest, … + Concerns/PasswordRules
@@ -375,7 +588,7 @@ app/
 ├── Mappers/             AbstractMapper + one mapper per entity (ONLY EntityManager users)
 ├── Providers/           Doctrine, DoctrineConsole, Mapper, Mail, Auth service providers
 └── Services/            Business logic (AuthService, PasswordResetService, UserService, BusinessService, EnquiryService, ProfileService,
-                         HomeImprovementService, MailInboxService)
+                         LeadHistoryService, LeadNoteService, LeadEmailLogService, HomeImprovementService, MailInboxService)
 config/doctrine.php      Connection, entity paths, dev mode, ignored tables, migrations
 config/mailer.php        Active mail driver, driver registry, default sender
 config/files.php         Active file storage driver, driver registry, disk
@@ -386,18 +599,20 @@ resources/js/
 │                        enquiriesApi, leadsApi, profileApi, mailApi
 ├── components/          Reusable UI (AppModal popup, UserAvatar, FormSection, FormField [+ multiline], FormSelect, FormRadioGroup,
 │                        AlertMessage, PageHeader, EmptyState)
-│   ├── layout/          AppHeader, AppFooter, SideNav
-│   ├── portal/          Shared portal widgets (PortalWelcome)
+│   ├── layout/          AppHeader, AppFooter, SideNav (portal pages + a Make An Enquiry link)
+│   ├── portal/          Shared portal widgets (PortalWelcome, PortalDashboard: the Home page cards)
 │   ├── profile/         ProfileModal (the nav cog: name, phone, picture)
-│   ├── users/           UserFormFields (Add/Edit user popup fields)
-│   └── businesses/      BusinessFormFields (Add/Edit business popup fields)
+│   ├── users/           UserFormFields (Add/Edit user popup fields), RecentUsersCard (dashboard Users card)
+│   ├── businesses/      BusinessFormFields (Add/Edit business popup fields), BusinessDetails (every detail of a business),
+│   │                    OwnBusinessCard and SentEmailsCard (installer dashboard)
+│   └── leads/           RecentLeadsCard (dashboard Leads card), LeadStatusBadge, LeadStatusHistory and LeadNotes (details popup)
 ├── composables/         useAuth (shared session state), useRequest (loading/errors)
 ├── config.js            Runtime settings from <meta> tags (app name, inbox enabled)
 ├── layouts/             SimpleLayout (sign-in pages, inbox), PortalLayout (left nav)
 ├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ BusinessesPage), installer/ (+ BusinessSettingsPage),
 │                        portal/ (LeadsPage, UsersPage: shared by portals), EnquiryPage (public), InboxPage
 ├── router/index.js      Routes + auth guard; PORTALS generates /{portal}/home, /leads and per-portal `pages` (meta.ability)
-└── utils/               Pure helpers (formatDate, truncate)
+└── utils/               Pure helpers (formatDate, truncate, describeAccess)
 resources/views/app.blade.php  Single Blade shell that mounts Vue
 routes/api.php           JSON API under /api (web middleware: session + CSRF)
 routes/web.php           Catch-all → Vue app (excludes /api and /up)
@@ -481,7 +696,7 @@ final class CreateLeadsTable extends SchemaMigration
 
 - Use `createTable()`, `alterTable()` and `dropTable()` only. Blueprint methods:
   `id` (auto-increment), `uuidId` (UUID primary key), `string`, `text`,
-  `json`, `integer`, `boolean` (optional `default:`), `uuid`, `dateTime`, `createdAt`, `updatedAt`,
+  `json`, `integer`, `boolean`, `string` and `text` (each with an optional constant `default:`), `uuid`, `dateTime`, `createdAt`, `updatedAt`,
   `foreignId` / `foreignUuid` (column + index + foreign key; `onDelete`
   defaults to `CASCADE`, optional `nullable:`, and `unique:` on
   `foreignUuid` for a one-to-one link), `unique`, `index`, `required`,
@@ -529,7 +744,7 @@ final class CreateLeadsTable extends SchemaMigration
 | 1 | `CreateUsersAndCaughtEmailsTables` | Creates `users` (name, email) and `caught_emails` (local mail catcher) |
 | 2 | `AddUserAuthentication` | Adds `password` and `type` to `users` (nullable → backfill existing rows with `''` / `client` → required); creates `password_reset_tokens` |
 | 3 | `CreatePortalsAndRolesTables` | Creates `portals` and `roles`; seeds Management (1), Installer (2) and Super Admin (1), Admin (2), Staff (3) |
-| 4 | `CreateManagementPermissionsTable` | Creates `management_permissions` (id, description), empty |
+| 4 | `CreateManagementPermissionsTable` | Creates `management_permissions` (id, description), empty. Dropped again by `DropManagementPermissionsTable` |
 | 5 | `RecreateUsersTableWithUuids` | Drops `users` (**deleting every user**) and `password_reset_tokens`; recreates `users` with UUID ids, email, password, `created_at`, `updated_at` / `deleted_at` (NULL by default) and `deleted` (bool, NOT NULL, default false); recreates `password_reset_tokens` with a UUID `user_id` |
 | 6 | `CreateUserPermissionsTable` | Creates `user_permissions` (UUID id, `user_id` → users CASCADE, `portal_id` → portals RESTRICT, `role_id` → roles RESTRICT, unique per user + portal) |
 | 7 | `CreateHomeImprovementsTable` | Creates `home_improvements` (id, improvement); seeds Solar (1), Boiler (2), Air Conditioning (3), Conservatory (4), Bathroom (5), Kitchen (6), General (7) |
@@ -537,9 +752,18 @@ final class CreateLeadsTable extends SchemaMigration
 | 9 | `AddBusinessToUserPermissions` | Adds nullable `business_id` → businesses RESTRICT to `user_permissions`. Not on `users`: rebuilding `users` on SQLite would cascade-delete permissions |
 | 10 | `CreateEnquiriesTable` | Creates `enquiries` (id, name, email, phone, `home_improvement_id` → home_improvements RESTRICT, details nullable text, created_at) |
 | 11 | `AddAvatarPathToUsers` | Adds nullable `avatar_path` to `users` (in place, no rebuild) |
-| 12 | `AddLeadEmailToBusinesses` | Adds nullable `lead_email` to `businesses` (NULL = use the primary contact email) |
+| 12 | `AddLeadEmailToBusinesses` | Adds nullable `lead_email` to `businesses` (the "Sender Email" for emails to clients; NULL = use the primary contact email) |
 | 13 | `AddReplyToToCaughtEmails` | Adds nullable `reply_to_address`, `reply_to_name` to `caught_emails` |
 | 14 | `CreateProfilesTable` | Creates `profiles` (UUID v4 id; `user_id` → users CASCADE, unique; name, phone_number nullable; `portal_access` → portals, `role` → roles, `business` → businesses nullable, all RESTRICT; created_at). Fills one row per existing user from their first permission |
+| 15 | `CreateCustomersTable` | Creates `customers` (UUID v4 id, name, email, phone; address and postcode nullable) |
+| 16 | `CreateLeadStatusesTable` | Creates `lead_statuses` (id, description); seeds Unallocated (1), Allocated (2), In Progress (3), Won (4), Lost (5), Rejected (6) |
+| 17 | `MoveEnquiryContactsToCustomers` | On `enquiries`: adds `customer_id` → customers, `status_id` → lead_statuses and nullable `business_id` → businesses (all RESTRICT). Turns each existing enquiry's name, email and phone into a customer and makes it Unallocated, then drops `name`, `email`, `phone`. `down()` copies the details back |
+| 18 | `CreateLeadStatusChangesTable` | Creates `lead_status_changes` (id, created_at, `enquiry_id` → enquiries CASCADE, `status_id` → lead_statuses RESTRICT, nullable `business_id` → businesses RESTRICT, `changed_by` → users SET NULL, `portal_id` → portals RESTRICT). Backfills each existing enquiry with Unallocated at its `created_at`, plus its current status as of the migration if different |
+| 19 | `DropManagementPermissionsTable` | Drops the unused, empty `management_permissions` (what a permission allows lives in `App\Enums\Ability`). `down()` recreates it as migration 4 did |
+| 20 | `CreateLeadNotesTable` | Creates `lead_notes` (id, body text, created_at, `enquiry_id` → enquiries CASCADE, `business_id` → businesses RESTRICT, `author` → users SET NULL) |
+| 21 | `AddUpdatedAtToLeadNotes` | Adds nullable `updated_at` to `lead_notes` (in place, no rebuild): when the author last edited the note |
+| 22 | `CreateLeadEmailsTable` | Creates `lead_emails` (id, from/to addresses and names, subject, message text, created_at, `enquiry_id` → enquiries CASCADE, nullable `business_id` → businesses RESTRICT, `sent_by` → users SET NULL). Starts empty |
+| 23 | `AddSourceToEnquiries` | Adds required text `source` to `enquiries` (default `'form/site'`, added in place with no rebuild) and backfills every existing enquiry with `'form/site'` |
 
 ### Add an API endpoint
 Service method (uses mapper interfaces) → FormRequest (if input) → Resource
@@ -596,6 +820,14 @@ test → `resources/js/api/<thing>Api.js` method.
     database works.
   - Adding a plain **nullable column** (no index, no foreign key) is done in
     place with `ALTER TABLE … ADD COLUMN`, with no rebuild: prefer that.
+  - A **required column with a constant `default:`** is added in place too.
+    Use that instead of nullable → fill → required when other tables point
+    at the table (as `AddSourceToEnquiries` does), and still `UPDATE` the
+    existing rows explicitly.
+  - **Dropping a column always rebuilds the table**, so on SQLite a
+    `down()` that drops one is refused while referencing rows exist. For
+    example, `AddSourceToEnquiries` can't be rolled back while
+    `lead_status_changes`, `lead_notes` or `lead_emails` have rows.
   - Otherwise alter the parent table before child tables reference it (as
     `AddUserAuthentication` does).
   - PostgreSQL and MySQL alter in place, so they aren't affected.

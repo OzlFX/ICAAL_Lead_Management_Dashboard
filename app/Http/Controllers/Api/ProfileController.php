@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Auth\AuthSession;
+use App\Http\Controllers\Concerns\ServesPrivateFiles;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateProfileRequest;
 use App\Http\Requests\UploadAvatarRequest;
@@ -21,6 +22,8 @@ use Illuminate\Http\Response;
  */
 final class ProfileController extends Controller
 {
+    use ServesPrivateFiles;
+
     public function __construct(
         private readonly ProfileService $profiles,
         private readonly AuthService $auth,
@@ -53,17 +56,7 @@ final class ProfileController extends Controller
      */
     public function avatar(): Response
     {
-        $file = $this->profiles->avatar($this->session()->user);
-
-        if ($file === null) {
-            abort(Response::HTTP_NOT_FOUND);
-        }
-
-        return new Response($file->contents, Response::HTTP_OK, [
-            'Content-Type' => $file->mimeType,
-            'Cache-Control' => 'private, max-age=86400',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
+        return $this->privateFile($this->profiles->avatar($this->session()->user));
     }
 
     private function session(): AuthSession

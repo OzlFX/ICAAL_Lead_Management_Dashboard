@@ -7,7 +7,6 @@ namespace Tests\Feature\Api;
 use App\Auth\AuthenticatedUser;
 use App\Contracts\Mappers\BusinessesMapperInterface;
 use App\Contracts\Mappers\CaughtEmailsMapperInterface;
-use App\Contracts\Mappers\EnquiriesMapperInterface;
 use App\Entities\Business;
 use App\Entities\CaughtEmail;
 use App\Entities\Enquiry;
@@ -19,7 +18,8 @@ use Tests\Support\DoctrineTestCase;
 
 /**
  * Emailing a lead's client from the Leads page. Only leads inside the
- * caller's LeadScope can be emailed; any other id is "not found".
+ * caller's LeadScope (for installers: assigned to their business) can be
+ * emailed; any other id is "not found".
  */
 final class LeadEmailTest extends DoctrineTestCase
 {
@@ -33,18 +33,19 @@ final class LeadEmailTest extends DoctrineTestCase
     {
         parent::setUp();
 
-        $this->solarLead = $this->enquiry('Sam Solar', 'sam@client.example', 'Solar');
-        $this->boilerLead = $this->enquiry('Bo Boiler', 'bo@client.example', 'Boiler');
         $this->sunny = $this->createBusiness('Sunny Panels', 'Solar');
+        // Assigned to Sunny Panels; the boiler lead isn't assigned to anyone.
+        $this->solarLead = $this->createEnquiry('Sam Solar', 'sam@client.example', 'Solar', $this->sunny);
+        $this->boilerLead = $this->createEnquiry('Bo Boiler', 'bo@client.example', 'Boiler');
     }
 
     #[Test]
-    public function installersEmailTheirLeadsAndRepliesGoToTheBusiness(): void
+    public function installersEmailTheirLeadsFromTheBusinesssSenderEmail(): void
     {
         $this->actAs($this->createUser('fitter@sunny.example', PortalType::Installer, RoleType::Staff, business: $this->sunny));
 
         $this->getJson('/api/installer/leads')
-            ->assertJsonPath('meta.replyTo', ['email' => 'pat@sunnypanels.example', 'name' => 'Sunny Panels']);
+            ->assertJsonPath('meta.sender', ['email' => 'pat@sunnypanels.example', 'name' => 'Sunny Panels']);
 
         $this->postJson("/api/installer/leads/{$this->solarLead->getId()}/email", ['message' => "Hi there,\nWe can help."])
             ->assertOk()
@@ -54,14 +55,15 @@ final class LeadEmailTest extends DoctrineTestCase
         self::assertSame([['email' => 'sam@client.example', 'name' => 'Sam Solar']], $email->getRecipients());
         self::assertSame('Your Solar enquiry', $email->getSubject());
         self::assertStringContainsString("Hi there,\nWe can help.", $email->getTextBody());
-        // Sent from the site; replies go to the business's primary contact by default.
-        self::assertSame('no-reply@icaal.local', $email->getFromAddress());
-        self::assertSame('pat@sunnypanels.example', $email->getReplyToAddress());
-        self::assertSame('Sunny Panels', $email->getReplyToName());
+        // Sent from the business's sender email: the primary contact email by default.
+        self::assertSame('pat@sunnypanels.example', $email->getFromAddress());
+        self::assertSame('Sunny Panels', $email->getFromName());
+        // Replies go back to the sender, so no separate Reply-To.
+        self::assertNull($email->getReplyToAddress());
     }
 
     #[Test]
-    public function aCustomLeadEmailIsUsedForReplies(): void
+    public function aCustomSenderEmailIsUsed(): void
     {
         $this->sunny->changeLeadEmail('leads@sunny.example');
         $this->app->make(BusinessesMapperInterface::class)->update($this->sunny);
@@ -69,11 +71,11 @@ final class LeadEmailTest extends DoctrineTestCase
 
         $this->postJson("/api/installer/leads/{$this->solarLead->getId()}/email", ['message' => 'Hello'])->assertOk();
 
-        self::assertSame('leads@sunny.example', $this->lastEmail()->getReplyToAddress());
+        self::assertSame('leads@sunny.example', $this->lastEmail()->getFromAddress());
     }
 
     #[Test]
-    public function installersCantEmailLeadsOfAnotherTypeOrUnknownLeads(): void
+    public function installersCantEmailLeadsNotAssignedToThemOrUnknownLeads(): void
     {
         $this->actAs($this->createUser('fitter@sunny.example', PortalType::Installer, RoleType::Admin, business: $this->sunny));
 
@@ -92,7 +94,7 @@ final class LeadEmailTest extends DoctrineTestCase
     }
 
     #[Test]
-    public function managementEmailsAnyLeadWithRepliesToThemselves(): void
+    public function managementEmailsAnyLeadFromTheirOwnAddress(): void
     {
         $manager = $this->createUser('manager@icaal.example', PortalType::Management, RoleType::Staff);
         $this->actAs($manager);
@@ -100,7 +102,7 @@ final class LeadEmailTest extends DoctrineTestCase
         $this->postJson("/api/management/leads/{$this->boilerLead->getId()}/email", ['message' => 'Hello'])->assertOk();
 
         self::assertSame('bo@client.example', $this->lastEmail()->getRecipients()[0]['email']);
-        self::assertSame('manager@icaal.example', $this->lastEmail()->getReplyToAddress());
+        self::assertSame('manager@icaal.example', $this->lastEmail()->getFromAddress());
     }
 
     #[Test]
@@ -136,13 +138,6 @@ final class LeadEmailTest extends DoctrineTestCase
     private function actAs(User $user): void
     {
         $this->actingAs(new AuthenticatedUser($user));
-    }
-
-    private function enquiry(string $name, string $email, string $improvement): Enquiry
-    {
-        return $this->app->make(EnquiriesMapperInterface::class)->insert(
-            new Enquiry($name, $email, '01234 567890', $this->homeImprovement($improvement)),
-        );
     }
 
     private function lastEmail(): CaughtEmail
