@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { mailApi } from '@/api/mailApi';
 import { useRequest } from '@/composables/useRequest';
 import { formatDate } from '@/utils/formatDate';
@@ -7,6 +8,11 @@ import AlertMessage from '@/components/AlertMessage.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageHeader from '@/components/PageHeader.vue';
 
+/**
+ * Local mail catcher (development only). ?email={id} opens that email (the
+ * Management dashboard's Emails card links here); otherwise the newest.
+ */
+const route = useRoute();
 const emails = ref([]);
 const selectedId = ref(null);
 const showHtml = ref(true);
@@ -24,7 +30,8 @@ function recipientList(recipients) {
 
 async function loadEmails() {
     emails.value = (await run(() => mailApi.list())) ?? [];
-    selectedId.value = emails.value[0]?.id ?? null;
+    const requested = Number(route.query.email);
+    selectedId.value = emails.value.find((email) => email.id === requested)?.id ?? emails.value[0]?.id ?? null;
 }
 
 async function clearInbox() {

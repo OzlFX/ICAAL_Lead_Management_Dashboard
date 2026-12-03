@@ -91,6 +91,15 @@ class Enquiry
         $this->details = $details === '' ? null : $details;
     }
 
+    /**
+     * Moves the lead to another customer (Management changing its email on
+     * the Leads page to one that another customer already has).
+     */
+    public function changeCustomer(Customer $customer): void
+    {
+        $this->customer = $customer;
+    }
+
     public function getCustomer(): Customer
     {
         return $this->customer;

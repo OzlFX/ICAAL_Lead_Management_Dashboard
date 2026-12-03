@@ -56,13 +56,78 @@ final class EnquiryFormTest extends DoctrineTestCase
         self::assertNotNull($stored[0]->getCreatedAt());
     }
 
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function trappedSubmissions(): array
+    {
+        return [
+            'valid enquiry' => [[]],
+            'invalid enquiry (not even validated)' => [['email' => 'not an email', 'name' => '']],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     */
     #[Test]
-    public function everyEnquiryGetsItsOwnCustomer(): void
+    #[DataProvider('trappedSubmissions')]
+    public function aFilledHoneypotGetsTheUsualAnswerButNothingIsStored(array $overrides): void
+    {
+        $this->postJson('/api/enquiries', $this->enquiry(['website' => 'https://spam.example', ...$overrides]))
+            ->assertCreated()
+            ->assertExactJson(['message' => "Thank you. We've received your enquiry and will be in touch soon."]);
+
+        self::assertSame(0, $this->enquiries()->count());
+        self::assertSame(0, $this->app->make(CustomersMapperInterface::class)->count());
+    }
+
+    #[Test]
+    public function anEmptyHoneypotIsAccepted(): void
+    {
+        $this->postJson('/api/enquiries', $this->enquiry(['website' => '']))->assertCreated();
+        $this->postJson('/api/enquiries', $this->enquiry(['website' => null]))->assertCreated();
+
+        self::assertSame(2, $this->enquiries()->count());
+    }
+
+    #[Test]
+    public function aNewEmailMakesANewCustomer(): void
     {
         $this->postJson('/api/enquiries', $this->enquiry())->assertCreated();
-        $this->postJson('/api/enquiries', $this->enquiry(['name' => 'Someone Else']))->assertCreated();
+        $this->postJson('/api/enquiries', $this->enquiry(['email' => 'someone@example.com']))->assertCreated();
 
         self::assertSame(2, $this->app->make(CustomersMapperInterface::class)->count());
+    }
+
+    #[Test]
+    public function aKnownEmailGoesToThatCustomerWithoutChangingTheirDetails(): void
+    {
+        $this->postJson('/api/enquiries', $this->enquiry())->assertCreated();
+        // Same email in another case: anyone can type it, so the stored details stay.
+        $this->postJson('/api/enquiries', $this->enquiry([
+            'name' => 'Someone Else',
+            'email' => ' SAM@example.COM ',
+            'phone' => '01111 111111',
+            'address' => 'Elsewhere',
+            'postcode' => 'zz9 9zz',
+            'details' => 'Second enquiry',
+        ]))->assertCreated();
+
+        $this->clearIdentityMap();
+        $leads = $this->enquiries()->findNewestFirst();
+
+        self::assertSame(1, $this->app->make(CustomersMapperInterface::class)->count());
+        self::assertCount(2, $leads);
+        self::assertSame((string) $leads[0]->getCustomer()->getId(), (string) $leads[1]->getCustomer()->getId());
+        self::assertSame('Second enquiry', $leads[0]->getDetails());
+
+        $customer = $leads[0]->getCustomer();
+        self::assertSame('Sam Smith', $customer->getName());
+        self::assertSame('sam@example.com', $customer->getEmail());
+        self::assertSame('07700 900123', $customer->getPhone());
+        self::assertSame("1 Garden Way\nTown", $customer->getAddress());
+        self::assertSame('AB1 2CD', $customer->getPostcode());
     }
 
     #[Test]

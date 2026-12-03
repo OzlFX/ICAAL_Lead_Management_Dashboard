@@ -125,6 +125,7 @@ return [
         Database\Migrations\CreateLeadEmailsTable::class,
         Database\Migrations\AddSourceToEnquiries::class,
         Database\Migrations\AddArchivedToBusinesses::class,
+        Database\Migrations\MergeCustomersByEmail::class,
     ],
 
 ];

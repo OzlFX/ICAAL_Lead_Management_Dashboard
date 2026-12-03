@@ -8,8 +8,11 @@ import { httpClient } from './httpClient';
 const BASE = '/management/businesses';
 
 export const businessesApi = {
-    /** Resolves to { data: [businesses], meta: { types: [{ id, name }] } }. Archived ones are left out. */
-    list: () => httpClient.get(BASE),
+    /**
+     * Resolves to { data: [businesses], meta: { types: [{ id, name }] } }, by name. Archived ones are
+     * left out. Pass { limit: 10 } for just the first few.
+     */
+    list: ({ limit } = {}) => httpClient.get(limit ? `${BASE}?limit=${Number(limit)}` : BASE),
     /** Archived businesses, most recently archived first. */
     archived: async () => (await httpClient.get(`${BASE}/archived`)).data,
     create: async (details) => (await httpClient.post(BASE, details)).data,
@@ -21,6 +24,9 @@ export const businessesApi = {
     archive: async (id) => (await httpClient.delete(`${BASE}/${id}`)).data,
     /** Brings an archived business back. Its accounts stay disabled until enabled. */
     restore: async (id) => (await httpClient.post(`${BASE}/${id}/restore`)).data,
+
+    /** The leads assigned to a business, newest first (same shape as the Leads page's). */
+    leads: async (id) => (await httpClient.get(`${BASE}/${id}/leads`)).data,
 
     /**
      * A business's users. Resolves to { data: [users], meta: { roles, available } }

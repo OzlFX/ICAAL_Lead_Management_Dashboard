@@ -9,6 +9,7 @@
     --accent-dark: rgb(1 84 134); /* hover / active / buttons on accent panels */
     --accent-soft: rgb(230 241 248); /* tints on white */
     --on-accent: #ffffff;
+    --on-accent-border: rgb(255 255 255 / 0.35); /* lines between rows on accent panels */
     --bg: #ffffff;
     --surface: #ffffff;
     --border: rgb(214 222 230);
@@ -99,6 +100,11 @@ a {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
+}
+
+.layout-body {
+    position: relative;
+    flex: 1;
 }
 
 .layout-main {
@@ -360,8 +366,21 @@ a {
 }
 
 /* A full-width card under the Leads/Users row (e.g. Sent Emails). */
-.panel.dashboard-below {
+.panel.dashboard-below,
+.dashboard-grid.dashboard-below {
     margin-top: var(--space);
+}
+
+/* A card list item's title that opens it elsewhere (e.g. an email in the inbox). */
+.card-list-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.card-list-link:hover,
+.card-list-link:focus-visible {
+    color: var(--accent);
+    text-decoration: underline;
 }
 
 /* Only one card (no Users card): Leads takes the full width. */
@@ -598,6 +617,31 @@ a {
 
 .business-users-list .button-row {
     gap: 0.4rem;
+}
+
+/* An installer's leads, in its details popup (accent background). */
+.business-leads {
+    margin: 1.25rem 0;
+}
+
+.business-leads h3 {
+    font-size: 1rem;
+    margin: 0 0 0.5rem;
+}
+
+.business-leads-scroll {
+    overflow-x: auto;
+}
+
+.table.business-leads-table th,
+.table.business-leads-table td {
+    color: var(--on-accent);
+    border-bottom-color: var(--on-accent-border);
+    vertical-align: top;
+}
+
+.business-leads-table .nowrap {
+    white-space: nowrap;
 }
 
 /* Below the Edit business form: a line keeps it apart from Save changes. */
@@ -924,6 +968,22 @@ a {
     max-width: 600px;
 }
 
+/* The enquiry form's honeypot field: off screen, never seen or tabbed to by people. */
+.honeypot {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+/* Signed-in users only: top left of the page (SimpleLayout's .layout-body), outside the centred card. */
+.enquiry-back {
+    position: absolute;
+    top: 1rem;
+    left: 1.5rem;
+}
+
 /* ---------------------------------------------------------------- Inbox */
 
 .inbox {
@@ -1031,6 +1091,10 @@ a {
     border-radius: var(--radius);
     background: transparent;
     overflow: auto;
+}
+
+.modal.modal-wide {
+    width: min(1100px, calc(100vw - 2rem));
 }
 
 .modal::backdrop {

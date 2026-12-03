@@ -35,9 +35,15 @@ final class EnquiriesController extends Controller
         return HomeImprovementResource::collection($this->homeImprovements->all());
     }
 
+    /**
+     * A submission caught by the honeypot gets the same answer, so the bot
+     * can't tell, but nothing is stored.
+     */
     public function store(SubmitEnquiryRequest $request): JsonResponse
     {
-        $this->enquiries->submit($request->details());
+        if (! $request->isTrapped()) {
+            $this->enquiries->submit($request->details());
+        }
 
         return new JsonResponse(
             ['message' => "Thank you. We've received your enquiry and will be in touch soon."],

@@ -22,13 +22,14 @@ final class BusinessesMapper extends AbstractMapper implements BusinessesMapperI
         return ['name' => 'ASC'];
     }
 
-    public function findAllActive(): array
+    public function findAllActive(?int $limit = null): array
     {
         /** @var list<Business> */
         return $this->select('b')
             ->where('b.archived = :archived')
             ->setParameter('archived', false)
             ->orderBy('b.name', 'ASC')
+            ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
     }

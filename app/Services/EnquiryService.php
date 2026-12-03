@@ -26,11 +26,16 @@ use App\Mail\Messages\LeadReplyEmail;
 use Illuminate\Auth\Access\AuthorizationException;
 
 /**
- * Enquiries: taking them from the public form (each makes a customer),
- * Management adding, editing and deleting them, showing them as leads to
- * the people allowed to see them (LeadScope), allocating them to installer
- * businesses, changing their status (each change goes into the lead's
- * history), and emailing the client.
+ * Enquiries: taking them from the public form, Management adding, editing
+ * and deleting them, showing them as leads to the people allowed to see them
+ * (LeadScope), allocating them to installer businesses, changing their
+ * status (each change goes into the lead's history), and emailing the client.
+ *
+ * There is one customer per email address (stored in lower case). A new
+ * enquiry whose email is already known goes to that customer:
+ * - from the public form, the customer's stored details are kept (anyone can
+ *   type any email there, so it never changes someone else's details);
+ * - from Management's Add lead, the details typed in update the customer.
  */
 final readonly class EnquiryService
 {
@@ -47,8 +52,9 @@ final readonly class EnquiryService
     }
 
     /**
-     * Stores the sender as a new customer and their enquiry as an
-     * Unallocated lead.
+     * Stores the enquiry as an Unallocated lead, for the customer with the
+     * sender's email (their stored details unchanged) or, if there's none,
+     * a new customer made from the sender's details.
      *
      * @throws InvalidChoiceException for an unknown home improvement
      */
@@ -58,9 +64,11 @@ final readonly class EnquiryService
     }
 
     /**
-     * Management's "Add lead": a new customer and lead with the source they
-     * chose, Unallocated, then assigned to $businessId if given. Both are
-     * recorded in its history as done by $scope's user.
+     * Management's "Add lead": a lead with the source they chose,
+     * Unallocated, then assigned to $businessId if given. Both are recorded
+     * in its history as done by $scope's user. A customer who already has
+     * the email gets the contact details typed in; otherwise a new customer
+     * is made.
      *
      * @throws AuthorizationException when the scope may not manage leads
      * @throws InvalidChoiceException for an unknown home improvement or business
@@ -69,7 +77,7 @@ final readonly class EnquiryService
     {
         $this->assertCanManage($scope);
         $business = $businessId === null ? null : $this->activeBusiness($businessId);
-        $enquiry = $this->store($details, $scope);
+        $enquiry = $this->store($details, $scope, updateKnownCustomer: true);
 
         if ($business !== null) {
             $enquiry->allocate($business, $this->status(LeadStatusType::Allocated));
@@ -84,6 +92,11 @@ final readonly class EnquiryService
      * improvement, source and message. Its status and business stay as they
      * are (those change through Assign, Reject and Update status).
      *
+     * Contact details belong to the customer, so they change on every one of
+     * that customer's leads. Changing the email to one another customer
+     * already has moves the lead to that customer, who gets the details typed
+     * in; the old customer is deleted if no lead is left with them.
+     *
      * @throws AuthorizationException when the scope may not manage leads
      * @throws EntityNotFoundException for a lead outside the scope
      * @throws InvalidChoiceException for an unknown home improvement
@@ -94,18 +107,26 @@ final readonly class EnquiryService
         $enquiry = $this->visibleLead($scope, $enquiryId);
         $homeImprovement = $this->homeImprovements->choose($details->homeImprovementId, 'homeImprovementId');
 
-        $customer = $enquiry->getCustomer();
-        $customer->changeDetails($details->name, $details->email, $details->phone, $details->address, $details->postcode);
-        $this->customers->update($customer);
+        $previous = $enquiry->getCustomer();
+        $known = $this->customers->findByEmail(Customer::normaliseEmail($details->email));
+        $customer = $known ?? $previous;
 
+        $this->changeContactDetails($customer, $details);
+        $enquiry->changeCustomer($customer);
         $enquiry->changeDetails($homeImprovement, $details->source, $details->details);
+        $this->enquiries->update($enquiry);
 
-        return $this->enquiries->update($enquiry);
+        if ($customer !== $previous) {
+            $this->deleteIfUnused($previous);
+        }
+
+        return $enquiry;
     }
 
     /**
-     * Management's "Delete": removes the lead and its customer for good,
-     * with its status history, notes and sent-email records.
+     * Management's "Delete": removes the lead for good, with its status
+     * history, notes and sent-email records, and its customer too unless
+     * they have other leads.
      *
      * @throws AuthorizationException when the scope may not manage leads
      * @throws EntityNotFoundException for a lead outside the scope
@@ -117,8 +138,7 @@ final readonly class EnquiryService
         $customer = $enquiry->getCustomer();
 
         $this->enquiries->delete($enquiry);
-        // Every enquiry has its own customer, so nothing else points at it.
-        $this->customers->delete($customer);
+        $this->deleteIfUnused($customer);
     }
 
     /**
@@ -135,6 +155,22 @@ final readonly class EnquiryService
         }
 
         return $scope->business === null ? [] : $this->enquiries->findAllocatedTo($scope->business, $limit, $filters);
+    }
+
+    /**
+     * The leads allocated to $business, newest first (the Installers page's
+     * details popup), as far as the scope may see them: Management sees
+     * them all, an installer only their own business's.
+     *
+     * @return list<Enquiry>
+     */
+    public function leadsAllocatedTo(LeadScope $scope, Business $business): array
+    {
+        if (! $scope->seesEverything() && ! $business->is($scope->business)) {
+            return [];
+        }
+
+        return $this->enquiries->findAllocatedTo($business);
     }
 
     /**
@@ -332,22 +368,30 @@ final readonly class EnquiryService
     }
 
     /**
-     * A new customer and Unallocated lead from $details, recorded in its
-     * history (as done by $by's user, or the enquiry form when null).
+     * An Unallocated lead from $details, recorded in its history (as done by
+     * $by's user, or the enquiry form when null), for the customer with
+     * $details' email or a new one. A known customer's details are replaced
+     * by $details only when $updateKnownCustomer (Management, not the public
+     * form).
      *
      * @throws InvalidChoiceException for an unknown home improvement
      */
-    private function store(EnquiryDetails $details, ?LeadScope $by = null): Enquiry
+    private function store(EnquiryDetails $details, ?LeadScope $by = null, bool $updateKnownCustomer = false): Enquiry
     {
         $homeImprovement = $this->homeImprovements->choose($details->homeImprovementId, 'homeImprovementId');
+        $customer = $this->customers->findByEmail(Customer::normaliseEmail($details->email));
 
-        $customer = $this->customers->insert(new Customer(
-            $details->name,
-            $details->email,
-            $details->phone,
-            $details->address,
-            $details->postcode,
-        ));
+        if ($customer === null) {
+            $customer = $this->customers->insert(new Customer(
+                $details->name,
+                $details->email,
+                $details->phone,
+                $details->address,
+                $details->postcode,
+            ));
+        } elseif ($updateKnownCustomer) {
+            $this->changeContactDetails($customer, $details);
+        }
 
         $enquiry = $this->enquiries->insert(new Enquiry(
             $customer,
@@ -359,6 +403,22 @@ final readonly class EnquiryService
         $this->history->record($enquiry, $by);
 
         return $enquiry;
+    }
+
+    private function changeContactDetails(Customer $customer, EnquiryDetails $details): void
+    {
+        $customer->changeDetails($details->name, $details->email, $details->phone, $details->address, $details->postcode);
+        $this->customers->update($customer);
+    }
+
+    /**
+     * Deletes $customer once no lead is left with them.
+     */
+    private function deleteIfUnused(Customer $customer): void
+    {
+        if (! $this->enquiries->existsForCustomer($customer)) {
+            $this->customers->delete($customer);
+        }
     }
 
     /**

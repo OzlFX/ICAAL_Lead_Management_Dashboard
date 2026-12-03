@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\PortalType;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ListBusinessesRequest;
 use App\Http\Requests\SaveBusinessRequest;
 use App\Http\Resources\BusinessResource;
 use App\Http\Resources\HomeImprovementResource;
@@ -31,11 +32,12 @@ final class BusinessesController extends Controller
     }
 
     /**
-     * Every business, plus the types a business can have (for the popup).
+     * Every active business by name (?limit= for just the first few), plus
+     * the types a business can have (for the popup).
      */
-    public function index(): AnonymousResourceCollection
+    public function index(ListBusinessesRequest $request): AnonymousResourceCollection
     {
-        return BusinessResource::collection($this->businesses->listBusinesses())
+        return BusinessResource::collection($this->businesses->listBusinesses($request->limit()))
             ->additional(['meta' => ['types' => HomeImprovementResource::collection($this->homeImprovements->all())]]);
     }
 

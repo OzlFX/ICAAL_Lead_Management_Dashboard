@@ -22,6 +22,11 @@ final class CustomersMapper extends AbstractMapper implements CustomersMapperInt
         return ['name' => 'ASC'];
     }
 
+    public function findByEmail(string $email): ?Customer
+    {
+        return $this->findOneBy(['email' => $email]);
+    }
+
     public function insert(Customer $customer): Customer
     {
         $this->save($customer);

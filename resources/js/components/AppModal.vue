@@ -8,12 +8,15 @@ import { onMounted, ref, useId, watch } from 'vue';
  *
  *   <AppModal :open="editing" title="Edit user" @close="editing = false">…</AppModal>
  *
- * Closes on Escape, the × button, or a click outside the box.
+ * Closes on Escape, the × button, or a click outside the box. size="wide"
+ * makes it much wider, for popups that show a table (e.g. an installer's
+ * details and leads).
  */
 const props = defineProps({
     open: { type: Boolean, default: false },
     title: { type: String, required: true },
     description: { type: String, default: '' },
+    size: { type: String, default: 'default', validator: (size) => ['default', 'wide'].includes(size) },
 });
 
 const emit = defineEmits(['close']);
@@ -39,7 +42,7 @@ onMounted(() => sync(props.open));
 <template>
     <dialog
         ref="dialog"
-        class="modal"
+        :class="['modal', { 'modal-wide': size === 'wide' }]"
         :aria-labelledby="titleId"
         @close="emit('close')"
         @click.self="emit('close')"

@@ -10,8 +10,10 @@ use Doctrine\ORM\Mapping as ORM;
 
 /**
  * Maps the "customers" table: the person behind an enquiry (their contact
- * details from the public form). Each enquiry points at one customer
- * (enquiries.customer_id). Read and write it only through CustomersMapper.
+ * details). Each enquiry points at one customer (enquiries.customer_id), and
+ * a customer may have several enquiries: there is one customer per email
+ * address, always stored in lower case (normaliseEmail()). Read and write it
+ * only through CustomersMapper.
  *
  * address and postcode are nullable: enquiries sent before the form asked
  * for them have none.
@@ -48,11 +50,19 @@ class Customer
     public function changeDetails(string $name, string $email, string $phone, ?string $address, ?string $postcode): void
     {
         $this->name = trim($name);
-        $this->email = mb_strtolower(trim($email));
+        $this->email = self::normaliseEmail($email);
         $this->phone = trim($phone);
         $this->address = self::blankToNull($address);
         $postcode = self::blankToNull($postcode);
         $this->postcode = $postcode === null ? null : mb_strtoupper($postcode);
+    }
+
+    /**
+     * How every customer email is stored and looked up: trimmed, lower case.
+     */
+    public static function normaliseEmail(string $email): string
+    {
+        return mb_strtolower(trim($email));
     }
 
     public function getName(): string

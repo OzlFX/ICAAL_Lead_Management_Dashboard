@@ -21,9 +21,9 @@ final readonly class MailInboxService
     /**
      * @return list<CaughtEmail>
      */
-    public function latest(int $limit = self::DEFAULT_LIMIT): array
+    public function latest(?int $limit = null): array
     {
-        return $this->caughtEmails->findLatest($limit);
+        return $this->caughtEmails->findLatest($limit ?? self::DEFAULT_LIMIT);
     }
 
     public function getEmail(int $id): CaughtEmail

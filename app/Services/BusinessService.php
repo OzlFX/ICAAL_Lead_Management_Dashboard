@@ -32,9 +32,9 @@ final readonly class BusinessService
      *
      * @return list<Business> By name.
      */
-    public function listBusinesses(): array
+    public function listBusinesses(?int $limit = null): array
     {
-        return $this->businesses->findAllActive();
+        return $this->businesses->findAllActive($limit);
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Contracts\Mappers;
 
 use App\Entities\Business;
+use App\Entities\Customer;
 use App\Entities\Enquiry;
 use App\Data\LeadFilters;
 
@@ -38,6 +39,12 @@ interface EnquiriesMapperInterface extends MapperInterface
      * @return list<string>
      */
     public function findSources(?Business $allocatedTo = null): array;
+
+    /**
+     * Whether any enquiry belongs to $customer (a customer with none left
+     * is deleted).
+     */
+    public function existsForCustomer(Customer $customer): bool;
 
     public function insert(Enquiry $enquiry): Enquiry;
 

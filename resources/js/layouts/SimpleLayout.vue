@@ -13,9 +13,12 @@ const route = useRoute();
 <template>
     <div class="layout">
         <AppHeader />
-        <main :class="['layout-main', { 'layout-main-centered': route.meta.centered }]">
-            <RouterView />
-        </main>
+        <!-- Full width, so a page can pin something to the page's left edge (e.g. the enquiry page's back button). -->
+        <div class="layout-body">
+            <main :class="['layout-main', { 'layout-main-centered': route.meta.centered }]">
+                <RouterView />
+            </main>
+        </div>
         <AppFooter />
     </div>
 </template>

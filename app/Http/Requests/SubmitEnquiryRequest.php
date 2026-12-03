@@ -10,10 +10,18 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * The public Make An Enquiry form. Its source is always "form/site".
+ *
+ * It has a honeypot: a "website" field hidden from people (EnquiryPage), so
+ * only bots that fill in every field give it a value. Such a submission is
+ * not validated (a bot learns nothing from errors) and isTrapped() tells the
+ * controller to answer as usual without storing anything.
  */
 final class SubmitEnquiryRequest extends FormRequest
 {
     use EnquiryRules;
+
+    /** The honeypot field's name. */
+    public const string HONEYPOT = 'website';
 
     public function authorize(): bool
     {
@@ -25,7 +33,17 @@ final class SubmitEnquiryRequest extends FormRequest
      */
     public function rules(): array
     {
-        return $this->enquiryRules();
+        return $this->isTrapped() ? [] : $this->enquiryRules();
+    }
+
+    /**
+     * Whether the hidden honeypot field was filled in: sent by a bot.
+     */
+    public function isTrapped(): bool
+    {
+        $value = $this->input(self::HONEYPOT);
+
+        return $value !== null && (! is_string($value) || trim($value) !== '');
     }
 
     /**

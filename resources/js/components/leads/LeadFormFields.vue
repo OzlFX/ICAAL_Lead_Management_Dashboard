@@ -11,6 +11,9 @@ import FormSelect from '@/components/FormSelect.vue';
  * v-model is { name, email, phone, address, postcode, homeImprovementId,
  * source, details, businessId }. The options come from the server
  * (GET /api/management/leads → meta).
+ *
+ * There's one customer per email, so the email field explains what happens
+ * when it's already known (the server decides: EnquiryService).
  */
 const MAX_DETAILS = 2000;
 
@@ -24,6 +27,11 @@ const props = defineProps({
     errors: { type: Object, default: () => ({}) },
 });
 
+const emailHint = computed(() =>
+    props.showBusiness
+        ? 'If a customer already has this email, the lead is added to them and their details are updated.'
+        : "Contact details belong to the customer, so changes apply to all of their leads. Another customer's email moves this lead to them.",
+);
 const improvementOptions = computed(() => props.homeImprovements.map((h) => ({ value: String(h.id), label: h.name })));
 const businessOptions = computed(() => [
     { value: '', label: 'Not assigned' },
@@ -33,7 +41,15 @@ const businessOptions = computed(() => [
 
 <template>
     <FormField id="lead-name" v-model="form.name" label="Customer name" autocomplete="off" :errors="errors.name" />
-    <FormField id="lead-email" v-model="form.email" label="Email" type="email" autocomplete="off" :errors="errors.email" />
+    <FormField
+        id="lead-email"
+        v-model="form.email"
+        label="Email"
+        type="email"
+        autocomplete="off"
+        :hint="emailHint"
+        :errors="errors.email"
+    />
     <FormField id="lead-phone" v-model="form.phone" label="Phone number" type="tel" autocomplete="off" :errors="errors.phone" />
     <FormField id="lead-address" v-model="form.address" label="Address" multiline rows="3" :errors="errors.address" />
     <FormField id="lead-postcode" v-model="form.postcode" label="Postcode" autocomplete="off" :errors="errors.postcode" />

@@ -186,9 +186,10 @@ abstract class DoctrineTestCase extends TestCase
         ?string $details = null,
         string $source = Enquiry::SOURCE_ENQUIRY_FORM,
     ): Enquiry {
-        $customer = $this->app->make(CustomersMapperInterface::class)->insert(
-            new Customer($name, $email, '01234 567890', "1 Client Road\nTown", 'cl1 1nt'),
-        );
+        // One customer per email, as in the app.
+        $customers = $this->app->make(CustomersMapperInterface::class);
+        $customer = $customers->findByEmail(Customer::normaliseEmail($email))
+            ?? $customers->insert(new Customer($name, $email, '01234 567890', "1 Client Road\nTown", 'cl1 1nt'));
         $statuses = $this->app->make(LeadStatusesMapperInterface::class);
 
         $enquiry = new Enquiry(

@@ -7,6 +7,7 @@ import AlertMessage from '@/components/AlertMessage.vue';
 import AppModal from '@/components/AppModal.vue';
 import BusinessDetails from '@/components/businesses/BusinessDetails.vue';
 import BusinessFormFields from '@/components/businesses/BusinessFormFields.vue';
+import BusinessLeads from '@/components/businesses/BusinessLeads.vue';
 import BusinessUsers from '@/components/businesses/BusinessUsers.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageHeader from '@/components/PageHeader.vue';
@@ -15,8 +16,10 @@ import PageHeader from '@/components/PageHeader.vue';
  * Installers page (Management portal, Super Admins and Admins; the server
  * checks that on every request): the installer businesses.
  *
- * - Click a business (anywhere on its row) to see every detail in a popup,
- *   with its users: add, remove, disable and enable them there.
+ * - Click a business (anywhere on its row) to see every detail in a wide
+ *   popup, with the leads assigned to it, and a Manage Users button that
+ *   opens its users in their own popup: add, remove, disable and enable
+ *   them there.
  * - Add and Edit open a popup. Edit also manages the business's users
  *   (the same BusinessUsers as the details popup).
  * - Delete archives the business (after a confirmation popup): its leads
@@ -42,6 +45,7 @@ const modalTitle = computed(() => (modal.business ? `Edit ${modal.business.busin
 
 // The details popup a row opens, the Delete confirmation and the Restore confirmation.
 const details = reactive({ open: false, business: null });
+const managingUsers = ref(false);
 const removal = reactive({ open: false, business: null });
 const restoral = reactive({ open: false, business: null });
 
@@ -70,6 +74,7 @@ async function toggleArchived() {
 function openDetails(business) {
     notice.value = '';
     details.business = business;
+    managingUsers.value = false;
     details.open = true;
 }
 
@@ -240,15 +245,36 @@ onMounted(load);
         </table>
     </section>
 
-    <AppModal :open="details.open" :title="details.business?.businessName ?? 'Business'" @close="details.open = false">
+    <AppModal
+        :open="details.open"
+        :title="details.business?.businessName ?? 'Business'"
+        size="wide"
+        @close="details.open = false"
+    >
         <template v-if="details.business">
             <BusinessDetails :business="details.business" />
-            <BusinessUsers :business-id="details.business.id" />
+            <BusinessLeads :business-id="details.business.id" />
+            <section class="business-users" aria-labelledby="business-users-summary-title">
+                <div class="business-users-header">
+                    <h3 id="business-users-summary-title">Users</h3>
+                    <button type="button" class="button" @click="managingUsers = true">Manage Users</button>
+                </div>
+            </section>
             <div class="button-row">
                 <button type="button" class="button" @click="open(details.business)">Edit</button>
                 <button type="button" class="button" @click="openRemoval(details.business)">Delete</button>
                 <button type="button" class="button" @click="details.open = false">Close</button>
             </div>
+
+            <!-- Inside the details popup, so it opens on top of it. -->
+            <AppModal
+                :open="managingUsers"
+                title="Manage Users"
+                :description="details.business.businessName"
+                @close="managingUsers = false"
+            >
+                <BusinessUsers :business-id="details.business.id" />
+            </AppModal>
         </template>
     </AppModal>
 

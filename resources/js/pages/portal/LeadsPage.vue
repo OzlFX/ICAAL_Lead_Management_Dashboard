@@ -547,7 +547,10 @@ onMounted(loadLeads);
         @close="removal.open = false"
     >
         <form v-if="removal.lead" class="form-stack" novalidate @submit.prevent="confirmRemoval">
-            <p>The customer's details, the lead's status history, its notes and the record of emails sent about it are deleted too.</p>
+            <p>
+                The lead's status history, its notes and the record of emails sent about it are deleted too, and
+                the customer's details unless they have other leads.
+            </p>
             <AlertMessage :message="removing.error.value" />
             <div class="button-row">
                 <button type="submit" class="button" :disabled="removing.loading.value">

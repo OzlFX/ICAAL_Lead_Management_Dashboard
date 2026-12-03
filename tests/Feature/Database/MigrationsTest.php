@@ -239,6 +239,55 @@ final class MigrationsTest extends TestCase
     }
 
     #[Test]
+    public function customersWithTheSameEmailAreMergedAndEmailsLowerCased(): void
+    {
+        $this->artisan('migrations:migrate', [
+            'version' => 'Database\Migrations\AddArchivedToBusinesses',
+            '--no-interaction' => true,
+        ])->assertSuccessful();
+
+        $customer = fn (string $n, string $name, string $email) => $this->connection()->insert('customers', [
+            'id' => "00000000-0000-4000-8000-00000000000{$n}",
+            'name' => $name,
+            'email' => $email,
+            'phone' => '01234 567890',
+        ]);
+        $customer('1', 'Old Sam', 'Sam@Client.example');
+        $customer('2', 'New Sam', ' sam@client.EXAMPLE ');
+        $customer('3', 'Kim', 'KIM@client.example');
+        $customer('4', 'Sam Without Leads', 'sam@client.example');
+
+        $enquiry = fn (int $id, string $n, string $at) => $this->connection()->insert('enquiries', [
+            'id' => $id,
+            'customer_id' => "00000000-0000-4000-8000-00000000000{$n}",
+            'home_improvement_id' => 1,
+            'status_id' => 1,
+            'source' => 'form/site',
+            'created_at' => $at,
+        ]);
+        $enquiry(1, '1', '2026-01-01 09:00:00');
+        $enquiry(2, '2', '2026-02-01 09:00:00');
+        $enquiry(3, '3', '2026-03-01 09:00:00');
+
+        $this->app->make(ConsoleKernel::class)->setArtisan(null);
+        $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();
+
+        // Sam's newest enquiry's customer is kept, with both enquiries.
+        self::assertSame(
+            [
+                ['id' => '00000000-0000-4000-8000-000000000002', 'name' => 'New Sam', 'email' => 'sam@client.example'],
+                ['id' => '00000000-0000-4000-8000-000000000003', 'name' => 'Kim', 'email' => 'kim@client.example'],
+            ],
+            $this->connection()->fetchAllAssociative('SELECT id, name, email FROM customers ORDER BY id'),
+        );
+        self::assertSame(
+            ['00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003'],
+            $this->connection()->fetchFirstColumn('SELECT customer_id FROM enquiries ORDER BY id'),
+        );
+        self::assertSame([], $this->schemaDifferences());
+    }
+
+    #[Test]
     public function homeImprovementsAreSeeded(): void
     {
         $this->artisan('migrations:migrate', ['--no-interaction' => true])->assertSuccessful();

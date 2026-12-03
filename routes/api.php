@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\Auth\PasswordResetController;
 use App\Http\Controllers\Api\Auth\SessionController;
 use App\Http\Controllers\Api\BusinessEmailsController;
 use App\Http\Controllers\Api\BusinessesController;
+use App\Http\Controllers\Api\BusinessLeadsController;
 use App\Http\Controllers\Api\BusinessMembersController;
 use App\Http\Controllers\Api\BusinessSettingsController;
 use App\Http\Controllers\Api\ProfileController;
@@ -181,6 +182,13 @@ Route::prefix("{$management}/businesses")
         Route::get('/archived', 'archived');
         Route::post('/{id}/restore', 'restore')->whereUuid('id');
     });
+
+/*
+| A business's leads (Installers page, its details popup).
+*/
+Route::get("{$management}/businesses/{id}/leads", [BusinessLeadsController::class, 'index'])
+    ->middleware(['auth', "portal:{$management}", "portal.can:{$management}," . Ability::ManageBusinesses->value])
+    ->whereUuid('id');
 
 /*
 | A business's users (Installers page): add, remove, disable and enable.

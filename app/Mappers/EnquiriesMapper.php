@@ -6,6 +6,7 @@ namespace App\Mappers;
 
 use App\Contracts\Mappers\EnquiriesMapperInterface;
 use App\Entities\Business;
+use App\Entities\Customer;
 use App\Entities\Enquiry;
 use App\Entities\LeadEmail;
 use App\Entities\LeadNote;
@@ -65,6 +66,11 @@ final class EnquiriesMapper extends AbstractMapper implements EnquiriesMapperInt
         $this->save($enquiry);
 
         return $enquiry;
+    }
+
+    public function existsForCustomer(Customer $customer): bool
+    {
+        return $this->findOneBy(['customer' => $customer]) !== null;
     }
 
     public function delete(Enquiry $enquiry): void

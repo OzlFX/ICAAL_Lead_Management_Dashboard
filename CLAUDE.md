@@ -157,8 +157,18 @@ The frontend follows the same rule: every HTTP call goes through
   `/management/businesses` address redirects there. API
   `/api/management/businesses`), behind
   `portal.can:management,manage-businesses`: Management Super Admins
-  and Admins. Rows open a details popup (`BusinessDetails` and the
-  business's users, `BusinessUsers`). Add and Edit open a popup, and
+  and Admins. Rows open a **wide** details popup (`AppModal size="wide"`):
+  - `BusinessDetails`;
+  - **Leads** (`components/businesses/BusinessLeads`): the leads assigned
+    to it, newest first, one table row each (received, the customer's
+    name, email, phone and address, home improvement and source, message
+    extract, status). API `GET /api/management/businesses/{id}/leads`
+    (`BusinessLeadsController`, `EnquiryService::leadsAllocatedTo()`, same
+    ability; 404 for unknown or archived businesses);
+  - **Users** with a **Manage Users** button, which opens its users
+    (`BusinessUsers`) in their own popup on top, at the usual size.
+
+  Add and Edit open a popup, and
   **Delete archives** the business after a confirmation popup:
   - `businesses.archived` (bool, default false) and `archived_at`.
     `BusinessService::archiveBusiness()`:
@@ -184,7 +194,7 @@ The frontend follows the same rule: every HTTP call goes through
     listed and choosable again. Its leads stay where they are, and the
     accounts archived with it stay **disabled** until enabled from its
     users (below).
-  - **A business's users** (in its details popup and below the Edit
+  - **A business's users** (the Manage Users popup and below the Edit
     business form, both `BusinessUsers`; API
     `/api/management/businesses/{id}/users`, `BusinessMembersController`,
     `BusinessMemberService`, same ability). "Its users" are the accounts
@@ -228,16 +238,35 @@ The frontend follows the same rule: every HTTP call goes through
     `GET /api/enquiries/options` and `POST /api/enquiries`, rate-limited to
     5 a minute per IP (`throttle:enquiries`, `AppServiceProvider`). The public
     API never returns stored enquiries.
+    **Honeypot:** the form has a `website` field hidden from people (off
+    screen, `aria-hidden`, `tabindex="-1"`), so only bots fill it in. Then
+    `SubmitEnquiryRequest::isTrapped()` skips validation and
+    `EnquiriesController` answers the usual 201 but stores nothing, so the
+    bot can't tell.
+    Signed-in users (who reach it from the left nav) get a **Back to
+    dashboard** button in the top left, to their first portal's Home page.
   - **Source** (`enquiries.source`, required text): where an enquiry came
     from. The Make An Enquiry form sets `form/site`
     (`Enquiry::SOURCE_ENQUIRY_FORM`), and the constructor requires one. The
     Leads API sends it as `source`.
-  - **Customers** (`customers`, `Customer` entity): every enquiry creates a
-    **new** customer row (UUID v4 id, name, email, phone, address, postcode).
-    There's no matching on email, so a public form can never overwrite an
-    existing customer's details. The enquiry points at it with
-    `enquiries.customer_id`. Its name, email and phone are no longer on the
-    enquiry.
+  - **Customers** (`customers`, `Customer` entity: UUID v4 id, name, email,
+    phone, address, postcode): **one customer per email address**, and a
+    customer can have several enquiries (`enquiries.customer_id`). Emails
+    are always stored and looked up **trimmed and in lower case**
+    (`Customer::normaliseEmail()`, also applied by `EnquiryRules`;
+    `CustomersMapper::findByEmail()`).
+    - **Public form** with a known email: the enquiry goes to that customer
+      and their stored details are **kept** (the submitted name, phone and
+      address are ignored). Anyone can type any email there, so it must
+      never change someone else's details.
+    - **Add lead** (Management) with a known email: the lead goes to that
+      customer, and the details typed in **update** them.
+    - **Edit**: contact details belong to the customer, so they change on
+      **every one of that customer's leads**. Changing the email to one
+      another customer has **moves the lead** to that customer (who gets the
+      typed details). A customer left with no lead is deleted.
+    - There's no unique index on `customers.email` (adding one on SQLite
+      would rebuild the referenced table). `EnquiryService` enforces it.
   - **Statuses** (`lead_statuses`, `LeadStatus` entity,
     `App\Enums\LeadStatusType` with values = seeded ids): Unallocated (1),
     Allocated (2), In Progress (3), Won (4), Lost (5), Rejected (6), stored in
@@ -261,7 +290,8 @@ The frontend follows the same rule: every HTTP call goes through
       status.
     - **Delete** (row and details popup, confirmation popup,
       `DELETE /api/management/leads/{id}`, `EnquiryService::deleteLead()`):
-      **permanent**. The lead and its customer go, and the database deletes
+      **permanent**. The lead goes (and its customer, unless they have
+      other leads), and the database deletes
       its status history, notes and sent-email records with it (ON DELETE
       CASCADE; `EnquiriesMapper::delete()` also forgets any of those already
       loaded).
@@ -405,6 +435,17 @@ The frontend follows the same rule: every HTTP call goes through
     the Sent Emails card (installers with a business) below them, full width
     (`.dashboard-below`). Without the Users card, Leads takes the full
     width (`.dashboard-grid-single`).
+    In the Management portal, two more cards sit below them, side by side:
+    - **Emails** (`components/mail/InboxEmailsCard`, left): the 10 newest
+      emails in the local mail inbox (`GET /api/mail/inbox?limit=10`), each
+      opening in the inbox (`/inbox?email={id}`), and a **View inbox**
+      button. Shown only while the development inbox is enabled
+      (`config.mailInboxEnabled`), to every Management role.
+    - **Installers** (`components/businesses/InstallersCard`, right): the
+      first 10 businesses by name (`GET /api/management/businesses?limit=10`)
+      with type, primary contact, phone and address, and a **View all
+      installers** button. Shown only with `manage-businesses`.
+    - Either takes the full width on its own.
 - **Dashboard Users card** (`components/users/RecentUsersCard`): the first
   10 **other** users alphabetically by email (never your own account:
   `?others=1`, `UserManagementScope::isSelf()`), with their portal and role
@@ -684,7 +725,7 @@ app/
 config/doctrine.php      Connection, entity paths, dev mode, ignored tables, migrations
 config/mailer.php        Active mail driver, driver registry, default sender
 config/files.php         Active file storage driver, driver registry, disk
-database/database.sqlite Local DB (git-ignored)
+database/database.sqlite The app's data, committed so a clone starts with the same accounts, businesses and leads (see Gotchas)
 database/migrations/     Doctrine migrations with descriptive names; run order set in config/doctrine.php → migration_order
 resources/js/
 ├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi,
@@ -697,8 +738,10 @@ resources/js/
 │   ├── profile/         ProfileModal (the nav cog: name, phone, picture)
 │   ├── users/           UserFormFields (Add/Edit user popup fields), RecentUsersCard (dashboard Users card)
 │   ├── businesses/      BusinessFormFields (Add/Edit business popup fields), BusinessDetails (every detail of a business),
-│   │                    BusinessUsers (a business's users in its details popup, Installers page),
-│   │                    OwnBusinessCard and SentEmailsCard (installer dashboard)
+│   │                    BusinessUsers (a business's users: Manage Users popup and Edit popup, Installers page),
+│   │                    BusinessLeads (its leads in that popup), OwnBusinessCard and SentEmailsCard (installer dashboard),
+│   │                    InstallersCard (Management dashboard)
+│   ├── mail/            InboxEmailsCard (Management dashboard: the mail inbox's newest emails)
 │   └── leads/           RecentLeadsCard (dashboard Leads card), LeadFormFields (Add/Edit lead popup), LeadStatusBadge, LeadStatusHistory and LeadNotes (details popup)
 ├── composables/         useAuth (shared session state), useRequest (loading/errors)
 ├── config.js            Runtime settings from <meta> tags (app name, inbox enabled)
@@ -859,6 +902,7 @@ final class CreateLeadsTable extends SchemaMigration
 | 22 | `CreateLeadEmailsTable` | Creates `lead_emails` (id, from/to addresses and names, subject, message text, created_at, `enquiry_id` → enquiries CASCADE, nullable `business_id` → businesses RESTRICT, `sent_by` → users SET NULL). Starts empty |
 | 23 | `AddSourceToEnquiries` | Adds required text `source` to `enquiries` (default `'form/site'`, added in place with no rebuild) and backfills every existing enquiry with `'form/site'` |
 | 24 | `AddArchivedToBusinesses` | Adds required bool `archived` (default false) and nullable `archived_at` to `businesses`, in place with no rebuild. Every existing business starts active |
+| 25 | `MergeCustomersByEmail` | Data only: merges customers sharing an email (trimmed, any case) into the one with the newest enquiry, moves the others' enquiries to it and deletes them, then stores every email in lower case. `down()` changes nothing |
 
 ### Add an API endpoint
 Service method (uses mapper interfaces) → FormRequest (if input) → Resource
@@ -897,6 +941,14 @@ test → `resources/js/api/<thing>Api.js` method.
 
 ## Gotchas
 
+- **The SQLite file is committed and setup never replaces it.** `composer setup`
+  only creates `database/database.sqlite` when it's missing, and
+  `migrations:migrate` only runs migrations not yet recorded in its
+  `doctrine_migration_versions`, so existing rows are kept. Tests never touch
+  it: `phpunit.xml` points Doctrine at `:memory:`. Uploaded profile pictures
+  live in `storage/app/private` (git-ignored), so they don't travel with it.
+  Never add a migration that drops and recreates a table with data (like
+  `RecreateUsersTableWithUuids` did) without a way to keep the rows.
 - **`php artisan migrate` runs Doctrine**, not Laravel's migrator (Doctrine
   registers `migrate` as an alias of `migrations:migrate`). Never add Laravel
   migration files.

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { enquiriesApi } from '@/api/enquiriesApi';
+import { useAuth } from '@/composables/useAuth';
 import { useRequest } from '@/composables/useRequest';
 import AlertMessage from '@/components/AlertMessage.vue';
 import FormField from '@/components/FormField.vue';
@@ -10,10 +11,18 @@ import FormSelect from '@/components/FormSelect.vue';
 /**
  * Public enquiry form (/enquiry): no sign-in needed. Enquiries become leads
  * for Management and for businesses whose type matches the dropdown.
+ * Signed-in users (who reach it from the left nav) get a button in the top
+ * left back to their dashboard (their first portal's Home page).
+ *
+ * "website" is a honeypot: hidden from people (and screen readers, and the
+ * keyboard), so only bots fill it in. The server then answers as usual but
+ * stores nothing (SubmitEnquiryRequest).
  */
 const MAX_DETAILS = 2000;
 const FIELDS = ['name', 'email', 'phone', 'address', 'postcode', 'homeImprovementId', 'details'];
 
+const auth = useAuth();
+const dashboardPath = computed(() => auth.portal.value?.homePath ?? null);
 const improvements = ref([]);
 const sentMessage = ref('');
 const form = reactive(blankForm());
@@ -25,7 +34,7 @@ const improvementOptions = computed(() => improvements.value.map((i) => ({ value
 const detailsHint = computed(() => `${form.details.length} / ${MAX_DETAILS} characters`);
 
 function blankForm() {
-    return { name: '', email: '', phone: '', address: '', postcode: '', homeImprovementId: '', details: '' };
+    return { name: '', email: '', phone: '', address: '', postcode: '', homeImprovementId: '', details: '', website: '' };
 }
 
 async function send() {
@@ -49,6 +58,7 @@ onMounted(async () => {
 </script>
 
 <template>
+    <RouterLink v-if="dashboardPath" :to="dashboardPath" class="button enquiry-back">Back to dashboard</RouterLink>
     <div class="enquiry-card">
         <FormSection
             title="Make An Enquiry"
@@ -114,6 +124,11 @@ onMounted(async () => {
                     :hint="detailsHint"
                     :errors="sending.fieldErrors.value.details"
                 />
+
+                <div class="honeypot" aria-hidden="true">
+                    <label for="enquiry-website">Leave this field empty</label>
+                    <input id="enquiry-website" v-model="form.website" name="website" type="text" tabindex="-1" autocomplete="off" />
+                </div>
 
                 <AlertMessage :message="options.error.value || sending.error.value" />
 

@@ -142,10 +142,96 @@ final class LeadManagementTest extends DoctrineTestCase
             ->assertJsonPath('data.status.slug', 'allocated')
             ->assertJsonPath('data.business.name', 'Sunny Panels');
 
+        $customerId = (string) $this->lead->getCustomer()->getId();
         $this->clearIdentityMap();
         $lead = $this->app->make(EnquiriesMapperInterface::class)->findOrFail((int) $this->lead->getId());
+        // A new email: the same customer, with their details changed.
+        self::assertSame($customerId, (string) $lead->getCustomer()->getId());
         self::assertSame('Kim Kitchen', $lead->getCustomer()->getName());
+        self::assertSame('kim@client.example', $lead->getCustomer()->getEmail());
         self::assertSame('Kitchen', $lead->getHomeImprovement()->getName());
+    }
+
+    #[Test]
+    public function addingALeadForAKnownEmailUpdatesThatCustomer(): void
+    {
+        $this->actAs(PortalType::Management, RoleType::Staff);
+        $customerId = (string) $this->lead->getCustomer()->getId();
+
+        $this->postJson('/api/management/leads', [...$this->details(), 'email' => ' SAM@Client.Example '])
+            ->assertCreated()
+            ->assertJsonPath('data.customer.email', 'sam@client.example')
+            ->assertJsonPath('data.customer.name', 'Kim Kitchen');
+
+        $this->clearIdentityMap();
+        self::assertSame(1, $this->app->make(CustomersMapperInterface::class)->count());
+        $customer = $this->app->make(CustomersMapperInterface::class)->findOrFail($customerId);
+        self::assertSame('Kim Kitchen', $customer->getName());
+        self::assertSame('KI1 1TC', $customer->getPostcode());
+        self::assertSame($customerId, (string) $this->newest()->getCustomer()->getId());
+    }
+
+    #[Test]
+    public function changingTheEmailToAnotherCustomersMovesTheLeadToThem(): void
+    {
+        $this->actAs(PortalType::Management, RoleType::Admin);
+        $kim = $this->createEnquiry('Kim Old Name', 'kim@client.example', 'Kitchen')->getCustomer();
+        $kimId = (string) $kim->getId();
+        $samId = (string) $this->lead->getCustomer()->getId();
+
+        // details() uses "Kim@Client.example": Kim's email, in another case.
+        $this->putJson("/api/management/leads/{$this->lead->getId()}", $this->details())
+            ->assertOk()
+            ->assertJsonPath('data.customer.name', 'Kim Kitchen');
+
+        $this->clearIdentityMap();
+        $customers = $this->app->make(CustomersMapperInterface::class);
+        $lead = $this->app->make(EnquiriesMapperInterface::class)->findOrFail((int) $this->lead->getId());
+        self::assertSame($kimId, (string) $lead->getCustomer()->getId());
+        self::assertSame('Kim Kitchen', $customers->findOrFail($kimId)->getName());
+        // Sam had no other lead, so Sam's customer is gone.
+        self::assertNull($customers->find($samId));
+        self::assertSame(1, $customers->count());
+    }
+
+    #[Test]
+    public function aCustomerWithOtherLeadsIsKeptWhenOneIsMovedOrDeleted(): void
+    {
+        $this->actAs(PortalType::Management, RoleType::SuperAdmin);
+        $second = $this->createEnquiry('Sam Solar', 'sam@client.example', 'Boiler');
+        $samId = (string) $this->lead->getCustomer()->getId();
+        self::assertSame($samId, (string) $second->getCustomer()->getId());
+
+        $this->deleteJson("/api/management/leads/{$second->getId()}")->assertNoContent();
+        $this->clearIdentityMap();
+        self::assertNotNull($this->app->make(CustomersMapperInterface::class)->find($samId));
+
+        // Moved to Kim (details() has Kim's email): Sam still has the first lead.
+        $kimId = (string) $this->createEnquiry('Kim', 'kim@client.example', 'Kitchen')->getCustomer()->getId();
+        $third = $this->createEnquiry('Sam Solar', 'sam@client.example', 'Boiler');
+        $this->putJson("/api/management/leads/{$third->getId()}", $this->details())->assertOk();
+        $this->clearIdentityMap();
+
+        $moved = $this->app->make(EnquiriesMapperInterface::class)->findOrFail((int) $third->getId());
+        self::assertSame($kimId, (string) $moved->getCustomer()->getId());
+        self::assertNotNull($this->app->make(CustomersMapperInterface::class)->find($samId));
+        self::assertSame(2, $this->app->make(CustomersMapperInterface::class)->count());
+    }
+
+    #[Test]
+    public function editingContactDetailsChangesThemOnEveryLeadOfThatCustomer(): void
+    {
+        $this->actAs(PortalType::Management, RoleType::Staff);
+        $other = $this->createEnquiry('Sam Solar', 'sam@client.example', 'Boiler');
+
+        $this->putJson("/api/management/leads/{$this->lead->getId()}", [...$this->details(), 'email' => 'new@client.example'])
+            ->assertOk();
+
+        $this->clearIdentityMap();
+        $other = $this->app->make(EnquiriesMapperInterface::class)->findOrFail((int) $other->getId());
+        self::assertSame('Kim Kitchen', $other->getCustomer()->getName());
+        self::assertSame('new@client.example', $other->getCustomer()->getEmail());
+        self::assertSame(1, $this->app->make(CustomersMapperInterface::class)->count());
     }
 
     #[Test]

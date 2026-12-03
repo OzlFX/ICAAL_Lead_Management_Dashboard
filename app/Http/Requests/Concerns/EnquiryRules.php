@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Requests\Concerns;
 
 use App\Data\EnquiryDetails;
+use App\Entities\Customer;
 use App\Entities\Enquiry;
 
 /**
  * The fields of an enquiry (contact details, home improvement, message),
  * validated the same way on the public Make An Enquiry form and on
- * Management's Add lead / Edit lead popups.
+ * Management's Add lead / Edit lead popups. Emails come out in lower case.
  */
 trait EnquiryRules
 {
@@ -47,7 +48,7 @@ trait EnquiryRules
 
         return new EnquiryDetails(
             name: $this->string('name')->toString(),
-            email: $this->string('email')->toString(),
+            email: Customer::normaliseEmail($this->string('email')->toString()),
             phone: $this->string('phone')->toString(),
             address: $this->string('address')->toString(),
             postcode: $this->string('postcode')->toString(),

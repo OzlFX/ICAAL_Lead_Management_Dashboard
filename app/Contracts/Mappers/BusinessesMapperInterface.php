@@ -16,11 +16,11 @@ use App\Entities\Business;
 interface BusinessesMapperInterface extends MapperInterface
 {
     /**
-     * Every business that isn't archived, by name.
+     * Every business that isn't archived, by name (at most $limit when given).
      *
      * @return list<Business>
      */
-    public function findAllActive(): array;
+    public function findAllActive(?int $limit = null): array;
 
     /**
      * Business $id, unless it's archived.
