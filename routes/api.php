@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\Auth\PasswordResetController;
 use App\Http\Controllers\Api\Auth\SessionController;
 use App\Http\Controllers\Api\BusinessEmailsController;
 use App\Http\Controllers\Api\BusinessesController;
+use App\Http\Controllers\Api\BusinessMembersController;
 use App\Http\Controllers\Api\BusinessSettingsController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\CaughtEmailsController;
@@ -124,6 +125,18 @@ Route::put("{$management}/leads/{id}/allocation", [LeadsController::class, 'allo
     ->whereNumber('id')
     ->defaults('portal', $management);
 
+/*
+| Adding, editing and deleting leads: Management only. Installers have no
+| such routes at all.
+*/
+Route::prefix("{$management}/leads")
+    ->middleware(['auth', "portal:{$management}", "portal.can:{$management}," . Ability::ManageLeads->value])
+    ->controller(LeadsController::class)
+    ->group(function () use ($management): void {
+        Route::post('/', 'store')->defaults('portal', $management);
+        Route::put('/{id}', 'update')->whereNumber('id')->defaults('portal', $management);
+        Route::delete('/{id}', 'destroy')->whereNumber('id')->defaults('portal', $management);
+    });
 
 /*
 | The signed-in user's own profile: details and picture. No user id in any URL.
@@ -153,8 +166,9 @@ Route::prefix("{$installer}/business")
             ->middleware("portal.can:{$installer}," . Ability::ViewOwnBusiness->value);
     });
 
+
 /*
-| Businesses page: Management Super Admins only.
+| Installers page (the businesses): Management Super Admins and Admins. "Delete" archives.
 */
 Route::prefix("{$management}/businesses")
     ->middleware(['auth', "portal:{$management}", "portal.can:{$management}," . Ability::ManageBusinesses->value])
@@ -163,6 +177,24 @@ Route::prefix("{$management}/businesses")
         Route::get('/', 'index');
         Route::post('/', 'store');
         Route::put('/{id}', 'update')->whereUuid('id');
+        Route::delete('/{id}', 'destroy')->whereUuid('id');
+        Route::get('/archived', 'archived');
+        Route::post('/{id}/restore', 'restore')->whereUuid('id');
+    });
+
+/*
+| A business's users (Installers page): add, remove, disable and enable.
+*/
+Route::prefix("{$management}/businesses/{id}/users")
+    ->middleware(['auth', "portal:{$management}", "portal.can:{$management}," . Ability::ManageBusinesses->value])
+    ->whereUuid('id')
+    ->controller(BusinessMembersController::class)
+    ->group(function (): void {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::delete('/{userId}', 'destroy')->whereUuid('userId');
+        Route::post('/{userId}/disable', 'disable')->whereUuid('userId');
+        Route::post('/{userId}/enable', 'enable')->whereUuid('userId');
     });
 
 /*

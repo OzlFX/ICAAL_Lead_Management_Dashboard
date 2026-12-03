@@ -158,11 +158,11 @@ A user can have access to both portals.
 
 ### Who can do what
 
-| Portal / role | Users page | Businesses page | Leads | Assign leads | Update lead status | Lead notes |
+| Portal / role | Users page | Installers page (businesses and their users) | Leads | Assign leads | Update lead status | Lead notes |
 |---|---|---|---|---|---|---|
-| Management Super Admin | All users except Super Admins. Can edit them all except themselves. | Yes | All | Yes | Reject | Read all |
-| Management Admin | All users except Super Admins. Can edit them all except themselves. | No | All | Yes | Reject | Read all |
-| Management Staff | No | No | All | Yes | Reject | Read all |
+| Management Super Admin | All users except Super Admins (managers and installers). Can edit them all except themselves. | Yes: create, view, edit, delete (archive), restore; add, remove, disable and enable any business's users except themselves | All: add, edit, delete | Yes | Reject | Read all |
+| Management Admin | Management users only (not installers, not Super Admins). Can edit them all except themselves. | Yes: as Super Admin, but not accounts that also have Management access | All: add, edit, delete | Yes | Reject | Read all |
+| Management Staff | No | No | All: add, edit, delete | Yes | Reject | Read all |
 | Installer Admin | Users of their own business (except Super Admins). Can edit them all except themselves. | No | Assigned to their business | No | In Progress, Won, Lost | Add and read their business's; edit and delete their own |
 | Installer Staff | No | No | Assigned to their business | No | In Progress, Won, Lost | Add and read their business's; edit and delete their own |
 
@@ -187,13 +187,20 @@ Open **Users** in the left menu (`/management/users` or `/installer/users`):
   added. It also has **Edit user** and **Remove** for users you can change.
   Pictures are only shown to managers who can see that user.
 
+A Management Admin only sees and manages Management users, and can only give
+the Management portal. Installer users (and anyone with both portals) are
+managed by a Management Super Admin or their business's own Installer Admin.
+
 You can't edit or remove your own account, and nobody can give out the Super
 Admin role from the page. Use `php artisan users:create` for that.
 
-### Manage businesses (Management Super Admins)
+### Manage installers (Management Super Admins and Admins)
 
-Open **Businesses** (`/management/businesses`). **Add business** and **Edit**
-open a popup with these fields, all required:
+Open **Installers** (`/management/installers`; the old
+`/management/businesses` address still works) to manage the installer
+businesses and their users. Click a business to see all its details and
+its users. **Add business** and **Edit** open a popup with these fields,
+all required:
 - business name;
 - **type** (Solar, Boiler, Air Conditioning, Conservatory, Bathroom, Kitchen
   or General);
@@ -201,9 +208,38 @@ open a popup with these fields, all required:
 - phone;
 - address and postcode.
 
-Installer users are then assigned to a business on the Users page. The type
-is shown when assigning leads, but it doesn't decide which leads a business
-sees: Management's assignment does.
+**Delete** asks you to confirm, then **archives** the business:
+- every lead assigned to it goes back to Unallocated, ready to assign again;
+- every account connected only to it is archived, so it can no longer sign
+  in. An account that also has Management access just loses the business.
+- its leads keep their history, notes and sent emails.
+
+The business then disappears from every list and choice.
+
+**Archived businesses** lists the archived ones. **Restore** (after a
+confirmation) brings one back on every list. Leads unassigned when it was
+deleted stay where they are, and its accounts stay disabled until you
+enable them from its users.
+
+**A business's users** are listed in its details popup and below the fields
+in its **Edit** popup, disabled ones included. Changes to users take effect
+straight away; **Save changes** only saves the business's details.
+- **Add user** opens a popup: choose a user from the list and a role
+  (Admin or Staff). The list only has active accounts whose only access is
+  the Installer portal and that aren't in a business yet. New installer
+  accounts are created on the Users page.
+- **Remove** (after a confirmation) takes them out of the business. An
+  installer-only account keeps its Installer access with no business (it
+  sees no leads), so it's back on the Add user list for any business.
+- **Disable** (after a confirmation) stops the account signing in. **Enable**
+  lets it back in with the same password.
+
+Super Admin accounts aren't listed, and you can't change your own account
+here. A Management Admin can't change an account that also has Management
+access: that's left to a Management Super Admin.
+
+The type is shown when assigning leads, but it doesn't decide which leads a
+business sees: Management's assignment does.
 
 ### Enquiries and leads
 
@@ -249,9 +285,21 @@ sees: Management's assignment does.
     sources their leads have. The choices stay in the address (e.g.
     `/installer/leads?status=won&source=form/site`), so reloading or
     sharing the link keeps them.
+- **Adding, editing and deleting leads (Management, any role):**
+  - **Add lead** (top of the page) opens a popup: the customer's name,
+    email, phone, address and postcode, the home improvement, where the
+    lead came from (**Source**, e.g. phone; existing sources are suggested),
+    a message, and optionally the business to assign it to straight away.
+  - **Edit** (on the row, or **Edit lead** in its popup) changes those
+    details. Its status and business stay as they are.
+  - **Delete** asks you to confirm, then deletes the lead **for good**,
+    with its customer, status history, notes and the record of emails sent
+    about it.
+  - Installers can't add, edit or delete leads, or assign them.
 - **Assigning (Management):** the **Assign** button at the end of a lead
-  opens a popup. Choose the installer business that should get it, or "Not
-  assigned". Only that business will see it.
+  (or in its popup) opens a popup. Choose the installer business that
+  should get it, another business to reassign it, or "Not assigned" to
+  take it away. Only that business will see it.
 - **Source column:** where the enquiry came from (e.g. `form/site`).
 - **Message column:** the start of the visitor's message (up to 55
   characters).

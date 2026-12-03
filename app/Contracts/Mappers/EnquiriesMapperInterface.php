@@ -42,4 +42,10 @@ interface EnquiriesMapperInterface extends MapperInterface
     public function insert(Enquiry $enquiry): Enquiry;
 
     public function update(Enquiry $enquiry): Enquiry;
+
+    /**
+     * Deletes the enquiry for good. The database deletes its status history,
+     * notes and sent-email records with it (ON DELETE CASCADE).
+     */
+    public function delete(Enquiry $enquiry): void;
 }

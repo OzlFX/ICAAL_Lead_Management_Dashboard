@@ -82,7 +82,17 @@ final class UsersCardTest extends DoctrineTestCase
     #[Test]
     public function managementCardsLeaveOutTheManagerToo(): void
     {
+        $this->createUser('aab-staff@icaal.example', PortalType::Management, RoleType::Staff);
         $this->actAs($this->createUser('aaa-manager@icaal.example', PortalType::Management, RoleType::Admin));
+
+        $this->getJson('/api/management/users?limit=2&others=1')
+            ->assertJsonPath('data.*.email', ['aab-staff@icaal.example']);
+    }
+
+    #[Test]
+    public function superAdminCardsLeaveOutThemselvesToo(): void
+    {
+        $this->actAs($this->createUser('aaa-boss@icaal.example', PortalType::Management, RoleType::SuperAdmin));
 
         $this->getJson('/api/management/users?limit=2&others=1')
             ->assertJsonPath('data.*.email', ['aaron@warm.example', 'alice@sunny.example']);
@@ -103,9 +113,21 @@ final class UsersCardTest extends DoctrineTestCase
     }
 
     #[Test]
-    public function managementSeesEveryoneButSuperAdmins(): void
+    public function managementAdminsOnlySeeManagementUsers(): void
     {
+        $this->createUser('kim-staff@icaal.example', PortalType::Management, RoleType::Staff);
+        $this->createUser('lee-admin@icaal.example', PortalType::Management, RoleType::Admin);
         $this->actAs($this->createUser('zz-manager@icaal.example', PortalType::Management, RoleType::Admin));
+
+        $this->getJson('/api/management/users?limit=10&others=1')
+            ->assertOk()
+            ->assertJsonPath('data.*.email', ['kim-staff@icaal.example', 'lee-admin@icaal.example']);
+    }
+
+    #[Test]
+    public function managementSuperAdminsSeeEveryoneButSuperAdmins(): void
+    {
+        $this->actAs($this->createUser('zz-boss@icaal.example', PortalType::Management, RoleType::SuperAdmin));
 
         $this->getJson('/api/management/users?limit=3')
             ->assertOk()

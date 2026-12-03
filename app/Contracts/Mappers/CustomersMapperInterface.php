@@ -14,4 +14,8 @@ use App\Entities\Customer;
 interface CustomersMapperInterface extends MapperInterface
 {
     public function insert(Customer $customer): Customer;
+
+    public function update(Customer $customer): Customer;
+
+    public function delete(Customer $customer): void;
 }

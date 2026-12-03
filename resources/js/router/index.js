@@ -6,7 +6,7 @@ const SimpleLayout = () => import('@/layouts/SimpleLayout.vue');
 const PortalLayout = () => import('@/layouts/PortalLayout.vue');
 const LeadsPage = () => import('@/pages/portal/LeadsPage.vue');
 const UsersPage = () => import('@/pages/portal/UsersPage.vue');
-const BusinessesPage = () => import('@/pages/management/BusinessesPage.vue');
+const InstallersPage = () => import('@/pages/management/InstallersPage.vue');
 
 /**
  * One entry per portal (App\Enums\PortalType on the server). Same nav (Home,
@@ -31,10 +31,13 @@ const PORTALS = [
         pages: [
             usersPage,
             {
-                path: 'businesses',
-                component: BusinessesPage,
-                meta: { title: 'Businesses', nav: 'Businesses', ability: 'manage-businesses' },
+                // The installer businesses and their users.
+                path: 'installers',
+                component: InstallersPage,
+                meta: { title: 'Installers', nav: 'Installers', ability: 'manage-businesses' },
             },
+            // The page's old address.
+            { path: 'businesses', redirect: { name: 'management-installers' } },
         ],
     },
     {

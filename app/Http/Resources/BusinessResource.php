@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Entities\Business;
+use App\Http\Resources\Concerns\FormatsDates;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -13,6 +14,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 final class BusinessResource extends JsonResource
 {
+    use FormatsDates;
+
     /**
      * @return array<string, mixed>
      */
@@ -27,6 +30,11 @@ final class BusinessResource extends JsonResource
             'address' => $this->resource->getAddress(),
             'postcode' => $this->resource->getPostcode(),
             'type' => new HomeImprovementResource($this->resource->getType()),
+            // The sender email for emails to clients (null = the primary contact email).
+            'customLeadEmail' => $this->resource->getCustomLeadEmail(),
+            'leadEmail' => $this->resource->leadEmail(),
+            'archived' => $this->resource->isArchived(),
+            'archivedAt' => $this->formatDate($this->resource->getArchivedAt()),
         ];
     }
 }

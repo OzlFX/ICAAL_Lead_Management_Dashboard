@@ -12,6 +12,7 @@ import FormField from '@/components/FormField.vue';
 import FormRadioGroup from '@/components/FormRadioGroup.vue';
 import FormSection from '@/components/FormSection.vue';
 import FormSelect from '@/components/FormSelect.vue';
+import LeadFormFields from '@/components/leads/LeadFormFields.vue';
 import LeadStatusBadge from '@/components/leads/LeadStatusBadge.vue';
 import LeadNotes from '@/components/leads/LeadNotes.vue';
 import LeadStatusHistory from '@/components/leads/LeadStatusHistory.vue';
@@ -24,7 +25,9 @@ import PageHeader from '@/components/PageHeader.vue';
  * their business.
  *
  * Clicking a lead opens its full details with a box to email the client.
- * Management also gets "Assign" and "Reject" buttons on each lead; the
+ * Management can also add leads ("Add lead"), edit and delete them, and
+ * gets "Assign" (also to reassign or unassign) and "Reject" on each lead;
+ * the
  * installer business gets "Update status" (In Progress, Won, Lost), except
  * on leads Management rejected. The server sends whether each is allowed,
  * the choices, and the statuses that can't be changed.
@@ -57,7 +60,8 @@ const statusOptions = computed(() =>
         .map((choice) => ({ value: choice.slug, label: choice.label })),
 );
 const canMoveOn = computed(() => statusOptions.value.length > 0);
-const hasActions = computed(() => canAllocate.value || canReject.value || canMoveOn.value);
+const canManageLeads = computed(() => Boolean(meta.value?.canManageLeads));
+const hasActions = computed(() => canAllocate.value || canReject.value || canMoveOn.value || canManageLeads.value);
 
 function isLocked(lead) {
     return (meta.value?.lockedStatuses ?? []).includes(lead.status.slug);
@@ -74,6 +78,13 @@ const updatingStatus = useRequest({ visibleFields: ['status'] });
 
 const reject = reactive({ open: false, lead: null });
 const rejecting = useRequest();
+
+// Management: one popup for adding and editing (`lead` is null when adding), and the Delete confirmation.
+const LEAD_FIELDS = ['name', 'email', 'phone', 'address', 'postcode', 'homeImprovementId', 'source', 'details'];
+const leadForm = reactive({ open: false, lead: null, form: {} });
+const savingLead = useRequest({ visibleFields: [...LEAD_FIELDS, 'business_id'] });
+const removal = reactive({ open: false, lead: null });
+const removing = useRequest();
 
 const subtitle = computed(() => {
     if (!meta.value) {
@@ -158,6 +169,7 @@ async function sendEmail() {
 }
 
 function openAssign(lead) {
+    details.open = false;
     notice.value = '';
     assign.lead = lead;
     assign.businessId = lead.business?.id ?? '';
@@ -217,6 +229,68 @@ async function confirmReject() {
     }
 }
 
+function openLeadForm(lead = null) {
+    details.open = false;
+    notice.value = '';
+    savingLead.error.value = null;
+    savingLead.fieldErrors.value = {};
+    leadForm.lead = lead;
+    leadForm.form = {
+        name: lead?.customer.name ?? '',
+        email: lead?.customer.email ?? '',
+        phone: lead?.customer.phone ?? '',
+        address: lead?.customer.address ?? '',
+        postcode: lead?.customer.postcode ?? '',
+        homeImprovementId: lead ? String(lead.homeImprovement.id) : '',
+        source: lead?.source ?? '',
+        details: lead?.details ?? '',
+        businessId: '',
+    };
+    leadForm.open = true;
+}
+
+async function saveLead() {
+    const { businessId, homeImprovementId, ...fields } = leadForm.form;
+    const payload = { ...fields, homeImprovementId: homeImprovementId ? Number(homeImprovementId) : null };
+    const saved = await savingLead.run(() =>
+        leadForm.lead
+            ? leadsApi.update(leadForm.lead.id, payload)
+            : leadsApi.create({ ...payload, business_id: businessId || null }),
+    );
+
+    if (saved) {
+        leadForm.open = false;
+        // Reload: a new lead goes to the top, and a new source joins the filter.
+        await loadLeads();
+        notice.value = leadForm.lead
+            ? `The lead from ${saved.customer.name} was updated.`
+            : `The lead from ${saved.customer.name} was added${saved.business ? ` and assigned to ${saved.business.name}` : ''}.`;
+    }
+}
+
+function openRemoval(lead) {
+    details.open = false;
+    notice.value = '';
+    removing.error.value = null;
+    removal.lead = lead;
+    removal.open = true;
+}
+
+async function confirmRemoval() {
+    const lead = removal.lead;
+    const done = await removing.run(async () => {
+        await leadsApi.remove(lead.id);
+
+        return true;
+    });
+
+    if (done) {
+        removal.open = false;
+        await loadLeads();
+        notice.value = `The lead from ${lead.customer.name} was deleted.`;
+    }
+}
+
 async function loadLeads() {
     const result = await run(() =>
         leadsApi.list(portal.value, { status: statusFilter.value, source: sourceFilter.value }),
@@ -240,7 +314,11 @@ onMounted(loadLeads);
 </script>
 
 <template>
-    <PageHeader title="Leads" :subtitle="subtitle" />
+    <PageHeader title="Leads" :subtitle="subtitle">
+        <template v-if="canManageLeads" #actions>
+            <button type="button" class="button" @click="openLeadForm()">Add lead</button>
+        </template>
+    </PageHeader>
 
     <FormSection v-if="canFilter" class="filter-bar">
         <FormSelect id="leads-status-filter" v-model="statusFilter" label="Status" :options="filterOptions" />
@@ -304,6 +382,10 @@ onMounted(loadLeads);
                         >
                             Update status
                         </button>
+                        <template v-if="canManageLeads">
+                            <button type="button" class="button button-secondary" @click.stop="openLeadForm(lead)">Edit</button>
+                            <button type="button" class="button button-danger" @click.stop="openRemoval(lead)">Delete</button>
+                        </template>
                     </td>
                 </tr>
             </tbody>
@@ -342,6 +424,14 @@ onMounted(loadLeads);
                 <dt>Message</dt>
                 <dd class="pre-line">{{ details.lead.details ?? 'No message' }}</dd>
             </dl>
+
+            <div v-if="canManageLeads || canAllocate" class="button-row">
+                <button v-if="canManageLeads" type="button" class="button" @click="openLeadForm(details.lead)">Edit lead</button>
+                <button v-if="canAllocate" type="button" class="button" @click="openAssign(details.lead)">
+                    Assign
+                </button>
+                <button v-if="canManageLeads" type="button" class="button" @click="openRemoval(details.lead)">Delete lead</button>
+            </div>
 
             <LeadNotes
                 :portal="portal"
@@ -421,6 +511,49 @@ onMounted(loadLeads);
                     {{ updatingStatus.loading.value ? 'Saving…' : 'Save' }}
                 </button>
                 <button type="button" class="button" @click="statusForm.open = false">Cancel</button>
+            </div>
+        </form>
+    </AppModal>
+
+    <AppModal
+        :open="leadForm.open"
+        :title="leadForm.lead ? `Edit The Lead From ${leadForm.lead.customer.name}` : 'Add A Lead'"
+        :description="leadForm.lead ? 'Its status and business stay as they are: use Assign or Reject for those.' : 'It starts Unallocated, unless you assign it now.'"
+        @close="leadForm.open = false"
+    >
+        <form class="form-stack" novalidate @submit.prevent="saveLead">
+            <LeadFormFields
+                v-model="leadForm.form"
+                :home-improvements="meta?.homeImprovements ?? []"
+                :sources="meta?.sourceFilters ?? []"
+                :businesses="meta?.businesses ?? []"
+                :show-business="!leadForm.lead"
+                :errors="savingLead.fieldErrors.value"
+            />
+            <AlertMessage :message="savingLead.error.value" />
+            <div class="button-row">
+                <button type="submit" class="button" :disabled="savingLead.loading.value">
+                    {{ savingLead.loading.value ? 'Saving…' : leadForm.lead ? 'Save changes' : 'Add lead' }}
+                </button>
+                <button type="button" class="button" @click="leadForm.open = false">Cancel</button>
+            </div>
+        </form>
+    </AppModal>
+
+    <AppModal
+        :open="removal.open"
+        :title="removal.lead ? `Delete The Lead From ${removal.lead.customer.name}?` : 'Delete Lead'"
+        description="It's removed for good, for everyone. This can't be undone."
+        @close="removal.open = false"
+    >
+        <form v-if="removal.lead" class="form-stack" novalidate @submit.prevent="confirmRemoval">
+            <p>The customer's details, the lead's status history, its notes and the record of emails sent about it are deleted too.</p>
+            <AlertMessage :message="removing.error.value" />
+            <div class="button-row">
+                <button type="submit" class="button" :disabled="removing.loading.value">
+                    {{ removing.loading.value ? 'Deleting…' : 'Delete lead' }}
+                </button>
+                <button type="button" class="button" @click="removal.open = false">Cancel</button>
             </div>
         </form>
     </AppModal>

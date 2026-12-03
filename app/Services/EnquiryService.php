@@ -14,6 +14,7 @@ use App\Contracts\Mappers\EnquiriesMapperInterface;
 use App\Contracts\Mappers\LeadStatusesMapperInterface;
 use App\Data\EnquiryDetails;
 use App\Data\LeadFilters;
+use App\Entities\Business;
 use App\Entities\Customer;
 use App\Entities\Enquiry;
 use App\Entities\LeadStatus;
@@ -26,9 +27,10 @@ use Illuminate\Auth\Access\AuthorizationException;
 
 /**
  * Enquiries: taking them from the public form (each makes a customer),
- * showing them as leads to the people allowed to see them (LeadScope),
- * allocating them to installer businesses, changing their status (each
- * change goes into the lead's history), and emailing the client.
+ * Management adding, editing and deleting them, showing them as leads to
+ * the people allowed to see them (LeadScope), allocating them to installer
+ * businesses, changing their status (each change goes into the lead's
+ * history), and emailing the client.
  */
 final readonly class EnquiryService
 {
@@ -52,26 +54,71 @@ final readonly class EnquiryService
      */
     public function submit(EnquiryDetails $details): Enquiry
     {
-        $homeImprovement = $this->homeImprovements->choose($details->homeImprovementId, 'homeImprovementId');
+        return $this->store($details);
+    }
 
-        $customer = $this->customers->insert(new Customer(
-            $details->name,
-            $details->email,
-            $details->phone,
-            $details->address,
-            $details->postcode,
-        ));
+    /**
+     * Management's "Add lead": a new customer and lead with the source they
+     * chose, Unallocated, then assigned to $businessId if given. Both are
+     * recorded in its history as done by $scope's user.
+     *
+     * @throws AuthorizationException when the scope may not manage leads
+     * @throws InvalidChoiceException for an unknown home improvement or business
+     */
+    public function createLead(LeadScope $scope, EnquiryDetails $details, ?string $businessId): Enquiry
+    {
+        $this->assertCanManage($scope);
+        $business = $businessId === null ? null : $this->activeBusiness($businessId);
+        $enquiry = $this->store($details, $scope);
 
-        $enquiry = $this->enquiries->insert(new Enquiry(
-            $customer,
-            $homeImprovement,
-            $this->status(LeadStatusType::Unallocated),
-            Enquiry::SOURCE_ENQUIRY_FORM,
-            $details->details,
-        ));
-        $this->history->record($enquiry);
+        if ($business !== null) {
+            $enquiry->allocate($business, $this->status(LeadStatusType::Allocated));
+            $this->saveStatusChange($enquiry, $scope);
+        }
 
         return $enquiry;
+    }
+
+    /**
+     * Management's "Edit": the customer's contact details, the home
+     * improvement, source and message. Its status and business stay as they
+     * are (those change through Assign, Reject and Update status).
+     *
+     * @throws AuthorizationException when the scope may not manage leads
+     * @throws EntityNotFoundException for a lead outside the scope
+     * @throws InvalidChoiceException for an unknown home improvement
+     */
+    public function updateLead(LeadScope $scope, int $enquiryId, EnquiryDetails $details): Enquiry
+    {
+        $this->assertCanManage($scope);
+        $enquiry = $this->visibleLead($scope, $enquiryId);
+        $homeImprovement = $this->homeImprovements->choose($details->homeImprovementId, 'homeImprovementId');
+
+        $customer = $enquiry->getCustomer();
+        $customer->changeDetails($details->name, $details->email, $details->phone, $details->address, $details->postcode);
+        $this->customers->update($customer);
+
+        $enquiry->changeDetails($homeImprovement, $details->source, $details->details);
+
+        return $this->enquiries->update($enquiry);
+    }
+
+    /**
+     * Management's "Delete": removes the lead and its customer for good,
+     * with its status history, notes and sent-email records.
+     *
+     * @throws AuthorizationException when the scope may not manage leads
+     * @throws EntityNotFoundException for a lead outside the scope
+     */
+    public function deleteLead(LeadScope $scope, int $enquiryId): void
+    {
+        $this->assertCanManage($scope);
+        $enquiry = $this->visibleLead($scope, $enquiryId);
+        $customer = $enquiry->getCustomer();
+
+        $this->enquiries->delete($enquiry);
+        // Every enquiry has its own customer, so nothing else points at it.
+        $this->customers->delete($customer);
     }
 
     /**
@@ -133,8 +180,7 @@ final readonly class EnquiryService
 
             $enquiry->allocate(null, $this->status(LeadStatusType::Unallocated));
         } else {
-            $business = $this->businesses->find($businessId)
-                ?? throw InvalidChoiceException::for('business_id', 'Choose a business from the list.');
+            $business = $this->activeBusiness($businessId);
 
             if ($business->is($current) && ! $rejected) {
                 return $enquiry;
@@ -144,6 +190,25 @@ final readonly class EnquiryService
         }
 
         return $this->saveStatusChange($enquiry, $scope);
+    }
+
+    /**
+     * Takes every lead allocated to $business away from it (status:
+     * Unallocated), recorded in each lead's history as done by $by's user.
+     * Used when a business is archived.
+     *
+     * @return int How many leads were unassigned.
+     */
+    public function unassignAllFrom(Business $business, LeadScope $by): int
+    {
+        $leads = $this->enquiries->findAllocatedTo($business);
+
+        foreach ($leads as $enquiry) {
+            $enquiry->allocate(null, $this->status(LeadStatusType::Unallocated));
+            $this->saveStatusChange($enquiry, $by);
+        }
+
+        return count($leads);
     }
 
     /**
@@ -264,6 +329,55 @@ final readonly class EnquiryService
         }
 
         return $enquiry;
+    }
+
+    /**
+     * A new customer and Unallocated lead from $details, recorded in its
+     * history (as done by $by's user, or the enquiry form when null).
+     *
+     * @throws InvalidChoiceException for an unknown home improvement
+     */
+    private function store(EnquiryDetails $details, ?LeadScope $by = null): Enquiry
+    {
+        $homeImprovement = $this->homeImprovements->choose($details->homeImprovementId, 'homeImprovementId');
+
+        $customer = $this->customers->insert(new Customer(
+            $details->name,
+            $details->email,
+            $details->phone,
+            $details->address,
+            $details->postcode,
+        ));
+
+        $enquiry = $this->enquiries->insert(new Enquiry(
+            $customer,
+            $homeImprovement,
+            $this->status(LeadStatusType::Unallocated),
+            $details->source,
+            $details->details,
+        ));
+        $this->history->record($enquiry, $by);
+
+        return $enquiry;
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function assertCanManage(LeadScope $scope): void
+    {
+        if (! $scope->canManage) {
+            throw new AuthorizationException("You can't add, edit or delete leads.");
+        }
+    }
+
+    /**
+     * @throws InvalidChoiceException unless $id is an active business
+     */
+    private function activeBusiness(string $id): Business
+    {
+        return $this->businesses->findActive($id)
+            ?? throw InvalidChoiceException::for('business_id', 'Choose a business from the list.');
     }
 
     private function status(LeadStatusType $type): LeadStatus

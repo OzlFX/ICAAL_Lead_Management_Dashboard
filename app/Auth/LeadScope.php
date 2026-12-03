@@ -39,6 +39,8 @@ final readonly class LeadScope
         public User $user,
         /** Whether they may add notes to the leads they see (installer business). */
         public bool $canAddNotes,
+        /** Whether they may create, edit and delete leads (Management). */
+        public bool $canManage,
     ) {
     }
 
@@ -61,6 +63,7 @@ final readonly class LeadScope
             Ability::UpdateLeadStatus->allows($permission) ? LeadStatusType::choicesIn($portal) : [],
             $session->user,
             Ability::AddLeadNotes->allows($permission),
+            Ability::ManageLeads->allows($permission),
         );
     }
 
@@ -74,7 +77,6 @@ final readonly class LeadScope
         return $this->seesEverything()
             || ($this->business !== null && $this->business->is($enquiry->getBusiness()));
     }
-
 
     public function canUpdateStatus(): bool
     {

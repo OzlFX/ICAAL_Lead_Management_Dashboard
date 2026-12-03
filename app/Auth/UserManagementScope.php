@@ -16,10 +16,11 @@ use App\Enums\RoleType;
  * this, so the rules are enforced on the server for each record, not just
  * by hiding UI.
  *
- * | Manager                           | Sees                                   | May change                 |
- * |-----------------------------------|----------------------------------------|----------------------------|
- * | Management Super Admin / Admin    | every user except Super Admins         | all of them except themselves |
- * | Installer (Super) Admin           | users of their own business, except Super Admins | all of them except themselves |
+ * | Manager                  | Sees (never Super Admins)                     | May give        | May change                    |
+ * |--------------------------|-----------------------------------------------|-----------------|-------------------------------|
+ * | Management Super Admin   | every user                                    | either portal   | all of them except themselves |
+ * | Management Admin         | users whose access is Management only         | Management only | all of them except themselves |
+ * | Installer (Super) Admin  | users whose access is their own business only | Installer only  | all of them except themselves |
  *
  * Super Admin accounts never appear on the Users page, and nobody can hand
  * out the Super Admin role there (only `users:create`).
@@ -54,12 +55,12 @@ final readonly class UserManagementScope
 
     public function canSee(UserAccount $target): bool
     {
-        if (self::isAnySuperAdmin($target)) {
+        if ($target->isSuperAdmin()) {
             return false;
         }
 
         return match ($this->portal) {
-            PortalType::Management => true,
+            PortalType::Management => $this->role === RoleType::SuperAdmin || $target->hasOnlyAccessTo(PortalType::Management),
             PortalType::Installer => $this->belongsToOwnBusiness($target),
         };
     }
@@ -83,7 +84,7 @@ final readonly class UserManagementScope
     public function assignablePortals(): array
     {
         return match ($this->portal) {
-            PortalType::Management => PortalType::cases(),
+            PortalType::Management => $this->role === RoleType::SuperAdmin ? PortalType::cases() : [PortalType::Management],
             PortalType::Installer => [PortalType::Installer],
         };
     }
@@ -120,12 +121,12 @@ final readonly class UserManagementScope
      */
     private function belongsToOwnBusiness(UserAccount $target): bool
     {
-        if ($this->business === null || $target->permissions === []) {
+        if ($this->business === null || ! $target->hasOnlyAccessTo(PortalType::Installer)) {
             return false;
         }
 
         foreach ($target->permissions as $permission) {
-            if ($permission->portalType() !== PortalType::Installer || ! $this->business->is($permission->getBusiness())) {
+            if (! $this->business->is($permission->getBusiness())) {
                 return false;
             }
         }
@@ -133,14 +134,4 @@ final readonly class UserManagementScope
         return true;
     }
 
-    private static function isAnySuperAdmin(UserAccount $target): bool
-    {
-        foreach ($target->permissions as $permission) {
-            if ($permission->roleType() === RoleType::SuperAdmin) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

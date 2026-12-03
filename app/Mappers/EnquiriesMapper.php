@@ -7,6 +7,9 @@ namespace App\Mappers;
 use App\Contracts\Mappers\EnquiriesMapperInterface;
 use App\Entities\Business;
 use App\Entities\Enquiry;
+use App\Entities\LeadEmail;
+use App\Entities\LeadNote;
+use App\Entities\LeadStatusChange;
 use App\Data\LeadFilters;
 use Doctrine\ORM\QueryBuilder;
 
@@ -62,6 +65,24 @@ final class EnquiriesMapper extends AbstractMapper implements EnquiriesMapperInt
         $this->save($enquiry);
 
         return $enquiry;
+    }
+
+    public function delete(Enquiry $enquiry): void
+    {
+        // The database deletes its history, notes and sent-email records
+        // (ON DELETE CASCADE). Forget any already loaded, so the next flush
+        // doesn't find them pointing at a lead that's gone.
+        $identityMap = $this->entityManager->getUnitOfWork()->getIdentityMap();
+
+        foreach ([LeadStatusChange::class, LeadNote::class, LeadEmail::class] as $class) {
+            foreach ($identityMap[$class] ?? [] as $child) {
+                if ($child instanceof $class && $child->getEnquiry() === $enquiry) {
+                    $this->entityManager->detach($child);
+                }
+            }
+        }
+
+        $this->remove($enquiry);
     }
 
     /**

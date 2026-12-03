@@ -131,7 +131,7 @@ final readonly class UserService
             return [$fixed];
         }
 
-        return $scope->canAssignPortal(PortalType::Installer) ? $this->businesses->findAll() : [];
+        return $scope->canAssignPortal(PortalType::Installer) ? $this->businesses->findAllActive() : [];
     }
 
     /**
@@ -164,19 +164,36 @@ final readonly class UserService
      */
     public function inviteUser(UserManagementScope $scope, UserDetails $details): ManagedUser
     {
-        $access = $this->resolveAccess($scope, $details);
-        $user = $this->users->findDeletedByEmail($details->email);
+        $account = $this->inviteAccount($details->email, [$this->resolveAccess($scope, $details)]);
+
+        return new ManagedUser($account, $scope->canManage($account), $this->profiles->profileOf($account->user));
+    }
+
+    /**
+     * Creates an account for $email with $access but no usable password (or
+     * restores the removed account with that email, replacing its access and
+     * password) and emails a link to choose a password. Callers check first
+     * that they may give $access.
+     *
+     * @param non-empty-list<PortalAccess> $access
+     *
+     * @throws DuplicateEntityException when an active account has $email
+     */
+    public function inviteAccount(string $email, array $access): UserAccount
+    {
+        self::assertHasAccess($access);
+        $user = $this->users->findDeletedByEmail($email);
 
         if ($user !== null) {
             $user->restore();
             $user->changePasswordHash($this->unusablePasswordHash());
             $this->users->update($user);
         } else {
-            $this->assertEmailAvailable($details->email);
-            $user = $this->users->insert(new User($details->email, $this->unusablePasswordHash()));
+            $this->assertEmailAvailable($email);
+            $user = $this->users->insert(new User($email, $this->unusablePasswordHash()));
         }
 
-        $account = $this->replaceAccess($user, [$access]);
+        $account = $this->replaceAccess($user, $access);
 
         $this->mailer->send(UserInvitationEmail::for(
             $account,
@@ -184,7 +201,7 @@ final readonly class UserService
             $this->passwordReset->linkExpiryMinutes(),
         ));
 
-        return new ManagedUser($account, $scope->canManage($account), $this->profiles->profileOf($user));
+        return $account;
     }
 
     /**
@@ -226,6 +243,41 @@ final readonly class UserService
         $account = $this->findManageable($scope, $userId, OwnAccountException::cannotRemove(...));
 
         $this->users->softDelete($account->user);
+    }
+
+    /**
+     * When $business is archived: every account whose only access is that
+     * business is archived (soft-deleted, so it can't sign in; adding the
+     * email again restores it). An account that also has other access just
+     * loses its access to the business, and its profile follows.
+     *
+     * @return array{archived: int, accessRemoved: int}
+     */
+    public function archiveAccountsOf(Business $business): array
+    {
+        $archived = 0;
+        $accessRemoved = 0;
+
+        foreach ($this->permissions->findForBusiness($business) as $permission) {
+            $user = $permission->getUser();
+            $others = array_filter(
+                $this->permissions->findForUser($user),
+                static fn (UserPermission $p): bool => $p->getId() !== $permission->getId(),
+            );
+
+            if ($others === []) {
+                $this->users->softDelete($user);
+                $archived++;
+
+                continue;
+            }
+
+            $this->permissions->delete($permission);
+            $this->profiles->syncAccess($user, $this->permissions->findForUser($user));
+            $accessRemoved++;
+        }
+
+        return ['archived' => $archived, 'accessRemoved' => $accessRemoved];
     }
 
     /**
@@ -308,17 +360,18 @@ final readonly class UserService
             throw UserAssignmentException::businessRequired();
         }
 
-        return $this->businesses->find($details->businessId) ?? throw UserAssignmentException::unknownBusiness();
+        return $this->businesses->findActive($details->businessId) ?? throw UserAssignmentException::unknownBusiness();
     }
 
     /**
      * Brings the user's user_permissions rows in line with $access: keeps
      * matching rows, changes roles and businesses, adds missing portals,
-     * removes the rest. Then updates the user's profile to match.
+     * removes the rest. Then updates the user's profile to match. Callers
+     * check first that they may give $access.
      *
      * @param list<PortalAccess> $access
      */
-    private function replaceAccess(User $user, array $access): UserAccount
+    public function replaceAccess(User $user, array $access): UserAccount
     {
         /** @var array<int, PortalAccess> $wanted portal id => access */
         $wanted = [];

@@ -13,7 +13,8 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\DoctrineTestCase;
 
 /**
- * The Businesses page API: Management Super Admins only, checked on the server.
+ * The Installers page API (businesses): Management Super Admins and Admins only, checked
+ * on the server.
  */
 final class BusinessManagementTest extends DoctrineTestCase
 {
@@ -23,7 +24,6 @@ final class BusinessManagementTest extends DoctrineTestCase
     public static function everyoneElse(): array
     {
         return [
-            'management admin' => [PortalType::Management, RoleType::Admin],
             'management staff' => [PortalType::Management, RoleType::Staff],
             'installer admin' => [PortalType::Installer, RoleType::Admin],
             'installer staff' => [PortalType::Installer, RoleType::Staff],
@@ -33,7 +33,7 @@ final class BusinessManagementTest extends DoctrineTestCase
 
     #[Test]
     #[DataProvider('everyoneElse')]
-    public function onlyManagementSuperAdminsCanUseIt(PortalType $portal, RoleType $role): void
+    public function onlyManagementSuperAdminsAndAdminsCanUseIt(PortalType $portal, RoleType $role): void
     {
         $business = $this->createBusiness();
         $this->actingAs(new AuthenticatedUser($this->createUser('someone@example.com', $portal, $role, business: $business)));
@@ -41,6 +41,7 @@ final class BusinessManagementTest extends DoctrineTestCase
         $this->getJson('/api/management/businesses')->assertForbidden();
         $this->postJson('/api/management/businesses', $this->details())->assertForbidden();
         $this->putJson("/api/management/businesses/{$business->getId()}", $this->details('Renamed'))->assertForbidden();
+        $this->deleteJson("/api/management/businesses/{$business->getId()}")->assertForbidden();
 
         $this->clearIdentityMap();
         self::assertSame('Acme Installs', $this->businesses()->findOrFail((string) $business->getId())->getName());

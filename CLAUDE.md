@@ -152,10 +152,70 @@ The frontend follows the same rule: every HTTP call goes through
 - **Businesses** (`businesses`, `Business` entity): installer businesses.
   A user's business lives on their **Installer** permission
   (`user_permissions.business_id`, nullable). Management permissions never
-  have one. Created and edited on the **Businesses page**
-  (`/management/businesses`, `pages/management/BusinessesPage`, API
+  have one. Managed on the **Installers page**
+  (`/management/installers`, `pages/management/InstallersPage`; the old
+  `/management/businesses` address redirects there. API
   `/api/management/businesses`), behind
-  `portal.can:management,manage-businesses`: Management Super Admins only.
+  `portal.can:management,manage-businesses`: Management Super Admins
+  and Admins. Rows open a details popup (`BusinessDetails` and the
+  business's users, `BusinessUsers`). Add and Edit open a popup, and
+  **Delete archives** the business after a confirmation popup:
+  - `businesses.archived` (bool, default false) and `archived_at`.
+    `BusinessService::archiveBusiness()`:
+    - every lead allocated to it goes back to **Unallocated**
+      (`EnquiryService::unassignAllFrom()`, recorded in each lead's
+      history as done by the manager);
+    - every account whose only access is that business is
+      **archived** (soft-deleted, `UserService::archiveAccountsOf()`).
+      An account that also has other access just loses the business,
+      and its profile follows.
+  - The row stays, so history, notes and sent emails keep its name.
+    Archived businesses are left out of every list and choice
+    (`BusinessesMapper::findAllActive()` / `findActive()`). Editing or
+    deleting one by id gives 404, and choosing one when assigning a
+    lead or a user gives 422.
+  - The API answers with `{unassignedLeads, archivedAccounts,
+    removedAccess}` for the page's message.
+  - **Restoring:** the page's **Archived businesses** button lists them
+    (`GET /api/management/businesses/archived`, newest archived first),
+    each with **Restore** (confirmation popup,
+    `POST /api/management/businesses/{id}/restore`,
+    `BusinessService::restoreBusiness()`; 404 unless it's archived). It's
+    listed and choosable again. Its leads stay where they are, and the
+    accounts archived with it stay **disabled** until enabled from its
+    users (below).
+  - **A business's users** (in its details popup and below the Edit
+    business form, both `BusinessUsers`; API
+    `/api/management/businesses/{id}/users`, `BusinessMembersController`,
+    `BusinessMemberService`, same ability). "Its users" are the accounts
+    whose Installer permission is for it, disabled ones included. Which
+    ones a manager may see and change is `App\Auth\BusinessMemberScope`
+    (`AuthService::businessMemberScope()`):
+    - **Super Admin accounts** are never listed (404 by id), and only
+      Admin or Staff can be given.
+    - Nobody changes their own account (403).
+    - A **Management Admin** can't change an account that also has
+      Management access (403, `managementAccess` / `canManage` on each
+      row): that's left to a Super Admin.
+    - **Add user** (popup, `{user_id, role}`): a dropdown of the accounts
+      that can be added, sent as `meta.available`
+      (`BusinessMemberService::availableUsers()`,
+      `UserPermissionsMapper::findUnassignedInstallers()`). Those are
+      **active accounts whose only access is Installer, with no
+      business**, never Super Admins or the manager. Assigned accounts
+      aren't offered. Choosing one gives its Installer permission this
+      business and role. Any other id gives 422 on `user_id`. New emails
+      can't be invited here.
+    - **Remove** (`DELETE …/users/{userId}`, confirmation popup): an
+      installer-only account **keeps its Installer permission with no
+      business** (it can sign in but sees no leads), so it's back on the
+      Add user list. An account that also has Management access loses its
+      Installer permission.
+    - **Disable** (`POST …/users/{userId}/disable`, confirmation popup)
+      soft-deletes the account; **Enable** (`POST …/enable`) restores it
+      with its old password.
+    - Users of another business give 404, and an archived business
+      gives 404 for all of these.
   Every business has a **type** (`businesses.type` → `home_improvements.id`).
   It's shown when assigning leads, but it **no longer decides** which leads a
   business sees: allocation does (below).
@@ -184,9 +244,32 @@ The frontend follows the same rule: every HTTP call goes through
     `enquiries.status_id`. New enquiries start Unallocated. Assigning makes a
     lead Allocated; un-assigning makes it Unallocated. The business it's
     assigned to then moves it on, and Management can reject it (below).
-  - **Allocation** (`enquiries.business_id`, nullable): Management assigns a
-    lead to an installer business with the **Assign** button on the Leads
-    page (popup).
+  - **Adding, editing and deleting leads** (Management, any role:
+    `manage-leads`, `LeadScope::$canManage`, sent as `meta.canManageLeads`).
+    Routes exist only under `/api/management/leads`, behind
+    `portal.can:management,manage-leads`, so installers get 403 (and their
+    own portal has no such routes).
+    - **Add lead** (page header, popup `components/leads/LeadFormFields`,
+      `POST /api/management/leads`, `SaveLeadRequest`,
+      `EnquiryService::createLead()`): the customer's details, home
+      improvement, message, a **source** typed by Management (existing
+      sources are suggested) and optionally a business to assign it to at
+      once. It's recorded in the history as made by that user.
+    - **Edit** (row and details popup, `PUT /api/management/leads/{id}`,
+      `EnquiryService::updateLead()`): the same fields except the business.
+      Status and business only change through Assign, Reject and Update
+      status.
+    - **Delete** (row and details popup, confirmation popup,
+      `DELETE /api/management/leads/{id}`, `EnquiryService::deleteLead()`):
+      **permanent**. The lead and its customer go, and the database deletes
+      its status history, notes and sent-email records with it (ON DELETE
+      CASCADE; `EnquiriesMapper::delete()` also forgets any of those already
+      loaded).
+    - The public form and the popup share their validation
+      (`Http\Requests\Concerns\EnquiryRules`).
+  - **Allocation** (`enquiries.business_id`, nullable): Management assigns,
+    reassigns or unassigns ("Not assigned") a lead with the **Assign**
+    button on the Leads page (row or details popup).
     - API `PUT /api/management/leads/{id}/allocation` `{business_id|null}`,
       behind `portal.can:management,allocate-leads`
       (`EnquiryService::allocate()`).
@@ -216,7 +299,8 @@ The frontend follows the same rule: every HTTP call goes through
     `/api/{portal}/leads`, `?limit=` for just the newest few, up to 50):
     anyone with the portal. **Which** enquiries come back is decided on the
     server by `App\Auth\LeadScope` (`AuthService::leadScope()`):
-    - Management (any role) sees every enquiry, and can assign and reject them.
+    - Management (any role) sees every enquiry, and can add, edit, delete,
+      assign and reject them.
     - Installer users see only enquiries **assigned to their business**, and
       none if they have no business. They can update their status.
     - **Status filter** (every role): `?status={slug}` lists only the leads
@@ -395,10 +479,12 @@ The frontend follows the same rule: every HTTP call goes through
   portal permission allows:
   - `manage-users`: Management Super Admin or Admin, or an Installer
     (Super) Admin whose permission has a business;
-  - `manage-businesses`: Management Super Admin;
+  - `manage-businesses`: Management Super Admin or Admin (the Installers
+    page: businesses and their users);
   - `manage-own-business`: Installer (Super) Admin whose permission has a
     business;
   - `allocate-leads`: anyone in the Management portal;
+  - `manage-leads`: anyone in the Management portal (add, edit, delete leads);
   - `update-lead-status`: anyone in the Management portal (Rejected), or any
     Installer role whose permission has a business (In Progress, Won, Lost);
   - `add-lead-notes`: any Installer role whose permission has a business;
@@ -413,8 +499,13 @@ The frontend follows the same rule: every HTTP call goes through
   change is decided per record by `App\Auth\UserManagementScope`, built
   from the manager's permission in that portal (`AuthService::userManagementScope()`):
   - **Super Admin accounts are never shown** on the Users page, to anyone.
-  - Management (Super Admin or Admin): sees every other user (all managers
-    and all installers), gives either portal and any business.
+  - Management Super Admin: sees every other user (all managers and all
+    installers), gives either portal and any business.
+  - Management Admin: sees only users whose access is **Management only**,
+    and only gives the Management portal. Installer users, and anyone who
+    also has Installer access, are left to a Super Admin (404 by id, and a
+    422 if an Installer portal is asked for). Saving a two-portal user from
+    the one-portal form would take their Installer access away.
   - Installer Admin: sees only Installer users **of their own business**,
     and always adds users to that business.
   - Managers can **edit and remove every user they can see, except
@@ -504,11 +595,11 @@ The frontend follows the same rule: every HTTP call goes through
 
 **Who sees what** (customers will follow these rules when built):
 
-| Portal / role | Users page | Businesses page | Business settings | Leads (see and email) | Assign leads | Update lead status | Lead notes |
+| Portal / role | Users page | Installers page (businesses and their users) | Business settings | Leads (see and email) | Assign leads | Update lead status | Lead notes |
 |---|---|---|---|---|---|---|---|
-| Management Super Admin | All users except Super Admins. Edits them all except themselves. | Yes: create and edit | No | All | Yes | Rejected | Read all |
-| Management Admin | All users except Super Admins. Edits them all except themselves. | No | No | All | Yes | Rejected | Read all |
-| Management Staff | No | No | No | All | Yes | Rejected | Read all |
+| Management Super Admin | All users except Super Admins (managers and installers). Edits them all except themselves. | Yes: create, view, edit, delete (archive), restore; add, remove, disable and enable any business's users except themselves | No | All: add, edit, delete | Yes | Rejected | Read all |
+| Management Admin | Management users only (not installers, not Super Admins). Edits them all except themselves. | Yes: as Super Admin, but not accounts that also have Management access | No | All: add, edit, delete | Yes | Rejected | Read all |
+| Management Staff | No | No | No | All: add, edit, delete | Yes | Rejected | Read all |
 | Installer Admin | Users of their own business, except Super Admins. Edits them all except themselves. | No | Their own business: see it and change the sender email | Only those assigned to their business | No | In Progress, Won, Lost (not once Rejected) | Add and read their business's; edit and delete their own |
 | Installer Staff | No | No | See their own business (dashboard card), not change it | Only those assigned to their business | No | In Progress, Won, Lost (not once Rejected) | Add and read their business's; edit and delete their own |
 
@@ -554,6 +645,7 @@ app/
 ├── Auth/                AuthenticatedUser (adapter), DoctrineUserProvider, UserAccount (user + portal permissions),
 │                        AuthSession (signed-in UserAccount), PortalAccess (portal + role + business),
 │                        UserManagementScope (who may see/change which users), ManagedUser (account + canManage + profile),
+│                        BusinessMemberScope (which of a business's users a manager may change, Installers page),
 │                        LeadScope (which enquiries a user sees as leads), LeadHistoryEntry (status change + who, as a viewer sees it),
 │                        LeadNoteEntry (note + author name), LeadEmailEntry (sent email + who sent it)
 ├── Console/Commands/    Artisan commands (users:create)
@@ -578,7 +670,7 @@ app/
 │   │                    ServesPrivateFiles (private, nosniff file responses, e.g. profile pictures)
 │   ├── Middleware/      EnsurePortalAccess ("portal:management"), EnsurePortalAbility ("portal.can:management,manage-users"),
 │   │                    EnsureMailInboxEnabled ("mail.inbox")
-│   ├── Requests/        FormRequest validation (shape only — no DB rules): SaveUserRequest, SaveBusinessRequest, … + Concerns/PasswordRules
+│   ├── Requests/        FormRequest validation (shape only — no DB rules): SaveUserRequest, SaveBusinessRequest, SaveLeadRequest, … + Concerns/PasswordRules, Concerns/EnquiryRules
 │   └── Resources/       Entity → JSON (UserResource, UserAccountResource, AuthSessionResource, PortalPermissionResource, BusinessResource,
 │                        LeadResource, HomeImprovementResource, …)
 ├── Files/               StoredFile + Drivers/LaravelDiskStorage (behind FileStorageInterface)
@@ -587,15 +679,16 @@ app/
 │   └── Messages/        One class per email (WelcomeEmail, UserInvitationEmail, PasswordResetEmail) + Concerns/
 ├── Mappers/             AbstractMapper + one mapper per entity (ONLY EntityManager users)
 ├── Providers/           Doctrine, DoctrineConsole, Mapper, Mail, Auth service providers
-└── Services/            Business logic (AuthService, PasswordResetService, UserService, BusinessService, EnquiryService, ProfileService,
-                         LeadHistoryService, LeadNoteService, LeadEmailLogService, HomeImprovementService, MailInboxService)
+└── Services/            Business logic (AuthService, PasswordResetService, UserService, BusinessService, BusinessMemberService, EnquiryService,
+                         ProfileService, LeadHistoryService, LeadNoteService, LeadEmailLogService, HomeImprovementService, MailInboxService)
 config/doctrine.php      Connection, entity paths, dev mode, ignored tables, migrations
 config/mailer.php        Active mail driver, driver registry, default sender
 config/files.php         Active file storage driver, driver registry, disk
 database/database.sqlite Local DB (git-ignored)
 database/migrations/     Doctrine migrations with descriptive names; run order set in config/doctrine.php → migration_order
 resources/js/
-├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi, businessesApi, businessSettingsApi,
+├── api/                 httpClient.js (CSRF, 401 hook) + authApi, portalApi, usersApi,
+│                        businessesApi, businessSettingsApi,
 │                        enquiriesApi, leadsApi, profileApi, mailApi
 ├── components/          Reusable UI (AppModal popup, UserAvatar, FormSection, FormField [+ multiline], FormSelect, FormRadioGroup,
 │                        AlertMessage, PageHeader, EmptyState)
@@ -604,12 +697,13 @@ resources/js/
 │   ├── profile/         ProfileModal (the nav cog: name, phone, picture)
 │   ├── users/           UserFormFields (Add/Edit user popup fields), RecentUsersCard (dashboard Users card)
 │   ├── businesses/      BusinessFormFields (Add/Edit business popup fields), BusinessDetails (every detail of a business),
+│   │                    BusinessUsers (a business's users in its details popup, Installers page),
 │   │                    OwnBusinessCard and SentEmailsCard (installer dashboard)
-│   └── leads/           RecentLeadsCard (dashboard Leads card), LeadStatusBadge, LeadStatusHistory and LeadNotes (details popup)
+│   └── leads/           RecentLeadsCard (dashboard Leads card), LeadFormFields (Add/Edit lead popup), LeadStatusBadge, LeadStatusHistory and LeadNotes (details popup)
 ├── composables/         useAuth (shared session state), useRequest (loading/errors)
 ├── config.js            Runtime settings from <meta> tags (app name, inbox enabled)
 ├── layouts/             SimpleLayout (sign-in pages, inbox), PortalLayout (left nav)
-├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ BusinessesPage), installer/ (+ BusinessSettingsPage),
+├── pages/               auth/ (Login, ForgotPassword, ResetPassword), management/ (+ InstallersPage: businesses and their users), installer/ (+ BusinessSettingsPage),
 │                        portal/ (LeadsPage, UsersPage: shared by portals), EnquiryPage (public), InboxPage
 ├── router/index.js      Routes + auth guard; PORTALS generates /{portal}/home, /leads and per-portal `pages` (meta.ability)
 └── utils/               Pure helpers (formatDate, truncate, describeAccess)
@@ -764,6 +858,7 @@ final class CreateLeadsTable extends SchemaMigration
 | 21 | `AddUpdatedAtToLeadNotes` | Adds nullable `updated_at` to `lead_notes` (in place, no rebuild): when the author last edited the note |
 | 22 | `CreateLeadEmailsTable` | Creates `lead_emails` (id, from/to addresses and names, subject, message text, created_at, `enquiry_id` → enquiries CASCADE, nullable `business_id` → businesses RESTRICT, `sent_by` → users SET NULL). Starts empty |
 | 23 | `AddSourceToEnquiries` | Adds required text `source` to `enquiries` (default `'form/site'`, added in place with no rebuild) and backfills every existing enquiry with `'form/site'` |
+| 24 | `AddArchivedToBusinesses` | Adds required bool `archived` (default false) and nullable `archived_at` to `businesses`, in place with no rebuild. Every existing business starts active |
 
 ### Add an API endpoint
 Service method (uses mapper interfaces) → FormRequest (if input) → Resource
@@ -815,9 +910,10 @@ test → `resources/js/api/<thing>Api.js` method.
   rebuilds the table (copy → `DROP TABLE` → recreate → copy back). With foreign
   keys on, that `DROP` cascade-deletes rows in every table pointing at it.
   - `SchemaMigration::alterTable()` **aborts** such a migration, with an
-    explanation, when a table pointing at it **has rows**. With empty
-    referencing tables the rebuild is harmless, so rolling back an empty
-    database works.
+    explanation, when a table pointing at it has rows that **actually
+    reference it** (a non-NULL foreign key). Rows with an empty foreign
+    key aren't touched by the rebuild, so rolling back an empty database,
+    or one whose leads were never assigned, still works.
   - Adding a plain **nullable column** (no index, no foreign key) is done in
     place with `ALTER TABLE … ADD COLUMN`, with no rebuild: prefer that.
   - A **required column with a constant `default:`** is added in place too.

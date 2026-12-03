@@ -342,6 +342,23 @@ a {
     overflow-wrap: anywhere;
 }
 
+/* The same details inside a popup (accent background): readable labels and notes. */
+.form-section .detail-grid dt,
+.form-section .detail-grid .muted {
+    color: var(--on-accent);
+    opacity: 0.85;
+}
+
+/* What a confirmation popup will do, as a short list. */
+.confirm-list {
+    margin: 0 0 0.5rem;
+    padding-left: 1.25rem;
+}
+
+.confirm-list li + li {
+    margin-top: 0.25rem;
+}
+
 /* A full-width card under the Leads/Users row (e.g. Sent Emails). */
 .panel.dashboard-below {
     margin-top: var(--space);
@@ -540,6 +557,55 @@ a {
     margin: 0;
 }
 
+/* A business's users, inside its details popup on the Installers page (accent background). */
+.business-users {
+    margin: 1.25rem 0;
+}
+
+.business-users-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.business-users-header h3 {
+    font-size: 1rem;
+    margin: 0;
+}
+
+.business-users-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.business-users-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.business-users-list li.is-disabled strong {
+    opacity: 0.75;
+}
+
+.business-users-list .button-row {
+    gap: 0.4rem;
+}
+
+/* Below the Edit business form: a line keeps it apart from Save changes. */
+.business-users.business-users-separated {
+    margin-bottom: 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--on-accent);
+}
 .button.button-small {
     padding: 0.25rem 0.65rem;
     font-size: 0.85rem;

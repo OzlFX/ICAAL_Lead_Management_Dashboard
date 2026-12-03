@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Auth\AuthenticatedUser;
 use App\Auth\AuthSession;
+use App\Auth\BusinessMemberScope;
 use App\Auth\LeadScope;
 use App\Auth\UserManagementScope;
 use App\Entities\Business;
@@ -97,6 +98,20 @@ final readonly class AuthService
 
         return UserManagementScope::for($session, $portal)
             ?? throw new AuthorizationException("You don't have permission to manage users here.");
+    }
+
+    /**
+     * The signed-in manager's scope over businesses' users (Installers page).
+     *
+     * @throws AuthenticationException
+     * @throws AuthorizationException when they may not manage businesses
+     */
+    public function businessMemberScope(): BusinessMemberScope
+    {
+        $session = $this->currentSession() ?? throw new AuthenticationException();
+
+        return BusinessMemberScope::for($session)
+            ?? throw new AuthorizationException("You don't have permission to manage installers.");
     }
 
     /**

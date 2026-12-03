@@ -83,9 +83,13 @@ final class UserProfilesTest extends DoctrineTestCase
             ->assertHeader('Content-Type', 'image/png')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
 
-        // Management sees every installer.
-        $this->actAs($this->createUser('manager@icaal.example', PortalType::Management, RoleType::Admin));
+        // A Management Super Admin sees every installer.
+        $this->actAs($this->createUser('boss@icaal.example', PortalType::Management, RoleType::SuperAdmin));
         $this->get("/api/management/users/{$this->warmFitter->getId()}/avatar")->assertOk();
+
+        // A Management Admin only manages Management users, so not installers.
+        $this->actAs($this->createUser('manager@icaal.example', PortalType::Management, RoleType::Admin));
+        $this->get("/api/management/users/{$this->warmFitter->getId()}/avatar")->assertNotFound();
     }
 
     #[Test]

@@ -68,15 +68,24 @@ class Enquiry
         string $source,
         ?string $details = null,
     ) {
+        $this->customer = $customer;
+        $this->status = $status;
+        $this->changeDetails($homeImprovement, $source, $details);
+    }
+
+    /**
+     * What the lead is about, where it came from and its message
+     * (Management's Leads page "Edit"). Blank details become null.
+     */
+    public function changeDetails(HomeImprovement $homeImprovement, string $source, ?string $details): void
+    {
         $source = trim($source);
 
         if ($source === '') {
             throw new InvalidArgumentException('An enquiry needs a source.');
         }
 
-        $this->customer = $customer;
         $this->homeImprovement = $homeImprovement;
-        $this->status = $status;
         $this->source = $source;
         $details = $details === null ? '' : trim($details);
         $this->details = $details === '' ? null : $details;

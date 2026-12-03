@@ -124,6 +124,7 @@ return [
         Database\Migrations\AddUpdatedAtToLeadNotes::class,
         Database\Migrations\CreateLeadEmailsTable::class,
         Database\Migrations\AddSourceToEnquiries::class,
+        Database\Migrations\AddArchivedToBusinesses::class,
     ],
 
 ];

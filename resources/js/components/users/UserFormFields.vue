@@ -53,6 +53,6 @@ const needsBusiness = computed(() => form.value.portal === 'installer');
         :errors="errors.business_id"
     />
     <p v-if="needsBusiness && !businessOptions.length" class="form-section-description">
-        There are no businesses yet. A Super Admin can add one on the Businesses page.
+        There are no businesses yet. A Management Super Admin or Admin can add one on the Installers page.
     </p>
 </template>

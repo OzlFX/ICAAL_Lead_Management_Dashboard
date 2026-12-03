@@ -39,6 +39,14 @@ class Customer
 
     public function __construct(string $name, string $email, string $phone, ?string $address, ?string $postcode)
     {
+        $this->changeDetails($name, $email, $phone, $address, $postcode);
+    }
+
+    /**
+     * Management correcting a lead's contact details (Leads page "Edit").
+     */
+    public function changeDetails(string $name, string $email, string $phone, ?string $address, ?string $postcode): void
+    {
         $this->name = trim($name);
         $this->email = mb_strtolower(trim($email));
         $this->phone = trim($phone);

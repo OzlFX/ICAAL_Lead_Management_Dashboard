@@ -22,7 +22,7 @@ enum Ability: string
     /** Users page: Management Super Admins/Admins, Installer Admins with a business. */
     case ManageUsers = 'manage-users';
 
-    /** Businesses page: Management Super Admins. */
+    /** Installers page (businesses: create, view, edit, archive, restore, and their users): Management Super Admins and Admins. */
     case ManageBusinesses = 'manage-businesses';
 
     /** Business settings page (their own business only): Installer (Super) Admins with a business. */
@@ -30,6 +30,9 @@ enum Ability: string
 
     /** Assign leads to installer businesses (Leads page "Assign"): everyone in Management. */
     case AllocateLeads = 'allocate-leads';
+
+    /** Create, edit and delete leads (Leads page "Add lead", "Edit", "Delete"): everyone in Management. */
+    case ManageLeads = 'manage-leads';
 
     /**
      * Change lead statuses, to LeadStatusType::choicesIn() the portal:
@@ -60,11 +63,12 @@ enum Ability: string
                 PortalType::Installer => ($role === RoleType::SuperAdmin || $role === RoleType::Admin)
                     && $permission->getBusiness() !== null,
             },
-            self::ManageBusinesses => $portal === PortalType::Management && $role === RoleType::SuperAdmin,
+            self::ManageBusinesses => $portal === PortalType::Management
+                && ($role === RoleType::SuperAdmin || $role === RoleType::Admin),
             self::ManageOwnBusiness => $portal === PortalType::Installer
                 && ($role === RoleType::SuperAdmin || $role === RoleType::Admin)
                 && $permission->getBusiness() !== null,
-            self::AllocateLeads => $portal === PortalType::Management,
+            self::AllocateLeads, self::ManageLeads => $portal === PortalType::Management,
             self::UpdateLeadStatus => match ($portal) {
                 PortalType::Management => true,
                 PortalType::Installer => $permission->getBusiness() !== null,

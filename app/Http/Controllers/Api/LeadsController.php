@@ -11,24 +11,28 @@ use App\Http\Controllers\Concerns\ResolvesLeadScope;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AllocateLeadRequest;
 use App\Http\Requests\ListLeadsRequest;
+use App\Http\Requests\SaveLeadRequest;
 use App\Http\Requests\SendLeadEmailRequest;
 use App\Http\Requests\UpdateLeadStatusRequest;
+use App\Http\Resources\HomeImprovementResource;
 use App\Http\Resources\LeadHistoryEntryResource;
 use App\Http\Resources\LeadResource;
 use App\Services\AuthService;
 use App\Services\BusinessService;
 use App\Services\EnquiryService;
+use App\Services\HomeImprovementService;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 
 /**
  * The Leads page API, registered once per portal (/api/{portal}/leads). The
  * signed-in user's LeadScope decides, on the server, which enquiries are
  * returned, emailed, allocated and moved on: Management sees all and can
- * assign or reject them; an installer business sees the leads allocated to
- * it and can set them to In Progress, Won or Lost.
+ * add, edit, delete, assign or reject them; an installer business sees the
+ * leads allocated to it and can set them to In Progress, Won or Lost.
  */
 final class LeadsController extends Controller
 {
@@ -37,6 +41,7 @@ final class LeadsController extends Controller
     public function __construct(
         private readonly EnquiryService $enquiries,
         private readonly BusinessService $businesses,
+        private readonly HomeImprovementService $homeImprovements,
         private readonly AuthService $auth,
     ) {
     }
@@ -83,6 +88,12 @@ final class LeadsController extends Controller
                     static fn (LeadStatusType $s): array => ['slug' => $s->slug(), 'label' => $s->label()],
                     $scope->statusChoices,
                 ),
+                // The Add lead, Edit and Delete buttons, and the popup's
+                // home improvements: Management.
+                'canManageLeads' => $scope->canManage,
+                'homeImprovements' => $scope->canManage
+                    ? HomeImprovementResource::collection($this->homeImprovements->all())
+                    : [],
                 // The Add note button: the installer business.
                 'canAddNotes' => $scope->canAddNotes,
                 'lockedStatuses' => $scope->canUpdateStatus() ? array_map(
@@ -90,6 +101,35 @@ final class LeadsController extends Controller
                     $scope->lockedStatuses(),
                 ) : [],
             ]]);
+    }
+
+    /**
+     * Management's "Add lead", optionally assigned to a business at once.
+     */
+    public function store(SaveLeadRequest $request): JsonResponse
+    {
+        $lead = $this->enquiries->createLead($this->leadScope($request), $request->details(), $request->businessId());
+
+        return (new LeadResource($lead))->response()->setStatusCode(JsonResponse::HTTP_CREATED);
+    }
+
+    /**
+     * Management's "Edit": contact details, home improvement, source and
+     * message. Assigning stays with allocate().
+     */
+    public function update(SaveLeadRequest $request, string $id): LeadResource
+    {
+        return new LeadResource($this->enquiries->updateLead($this->leadScope($request), (int) $id, $request->details()));
+    }
+
+    /**
+     * Management's "Delete": the lead is gone for good.
+     */
+    public function destroy(Request $request, string $id): Response
+    {
+        $this->enquiries->deleteLead($this->leadScope($request), (int) $id);
+
+        return response()->noContent();
     }
 
     public function email(SendLeadEmailRequest $request, string $id): JsonResponse

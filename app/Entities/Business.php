@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Entities;
 
 use App\Entities\Concerns\HasUuid;
+use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
@@ -48,6 +49,18 @@ class Business
      */
     #[ORM\Column(name: 'lead_email', type: Types::STRING, length: 255, nullable: true)]
     private ?string $leadEmail = null;
+
+    /**
+     * false (the default, 0 in the database): active. true: archived from
+     * the Installers page ("Delete"). The row stays, so the leads' history,
+     * notes and sent emails keep their business, but it no longer appears
+     * anywhere it could be chosen.
+     */
+    #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
+    private bool $archived = false;
+
+    #[ORM\Column(name: 'archived_at', type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?DateTimeImmutable $archivedAt = null;
 
     public function __construct(
         string $name,
@@ -142,6 +155,31 @@ class Business
     public function getPostcode(): string
     {
         return $this->postcode;
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived;
+    }
+
+    public function getArchivedAt(): ?DateTimeImmutable
+    {
+        return $this->archivedAt;
+    }
+
+    public function archive(DateTimeImmutable $at = new DateTimeImmutable()): void
+    {
+        $this->archived = true;
+        $this->archivedAt = $at;
+    }
+
+    /**
+     * Undoes archive(): the business is listed and can be chosen again.
+     */
+    public function restore(): void
+    {
+        $this->archived = false;
+        $this->archivedAt = null;
     }
 
     public function is(?self $other): bool

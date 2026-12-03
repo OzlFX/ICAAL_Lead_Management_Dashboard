@@ -103,9 +103,11 @@ abstract class SchemaMigration extends AbstractMigration
      * that DROP removes every row first, which cascade-deletes (or, with
      * RESTRICT, is blocked by) the rows of every table pointing at it.
      *
-     * Stop before that can happen, i.e. when a referencing table has rows.
-     * With empty referencing tables the rebuild is harmless, so for example
-     * rolling back an empty database still works.
+     * Stop before that can happen, i.e. when a referencing table has rows
+     * that actually point at this table (a non-NULL foreign key). Rows whose
+     * foreign key is NULL aren't touched by the DROP, so with none the
+     * rebuild is harmless: for example rolling back an empty database, or
+     * one whose leads were never assigned to a business, still works.
      *
      * @param list<string> $statements
      */
@@ -124,10 +126,13 @@ abstract class SchemaMigration extends AbstractMigration
             return;
         }
 
-        $atRisk = array_values(array_filter(
-            $this->tablesReferencing($schema, $name),
-            fn (string $table): bool => $this->hasRows($schema, $table),
-        ));
+        $atRisk = [];
+
+        foreach ($this->tablesReferencing($schema, $name) as $table => $columns) {
+            if ($this->hasReferencingRows($schema, $table, $columns)) {
+                $atRisk[] = $table;
+            }
+        }
 
         $this->abortIf(
             $atRisk !== [],
@@ -142,22 +147,32 @@ abstract class SchemaMigration extends AbstractMigration
     }
 
     /**
-     * Whether $table already holds rows. Tables created earlier in this
-     * migration don't exist yet (its SQL runs afterwards), so they're empty.
+     * Whether $table already holds a row whose foreign key (any of $columns)
+     * is filled in. Tables created earlier in this migration don't exist yet
+     * (its SQL runs afterwards), so they're empty.
+     *
+     * @param list<string> $columns
      */
-    private function hasRows(Schema $schema, string $table): bool
+    private function hasReferencingRows(Schema $schema, string $table, array $columns): bool
     {
         if (! $schema->hasTable($table) || isset($this->created[$this->key($table)])) {
             return false;
         }
 
         $quoted = $this->platform->quoteSingleIdentifier($table);
+        $filled = implode(' OR ', array_map(
+            fn (string $column): string => $this->platform->quoteSingleIdentifier($column) . ' IS NOT NULL',
+            $columns,
+        ));
 
-        return $this->connection->fetchOne("SELECT 1 FROM {$quoted} LIMIT 1") !== false;
+        return $this->connection->fetchOne("SELECT 1 FROM {$quoted} WHERE {$filled} LIMIT 1") !== false;
     }
 
     /**
-     * @return list<string>
+     * The tables with a foreign key to $name, each with the columns of those
+     * foreign keys.
+     *
+     * @return array<string, list<string>>
      */
     private function tablesReferencing(Schema $schema, string $name): array
     {
@@ -175,12 +190,14 @@ abstract class SchemaMigration extends AbstractMigration
                 $target = $foreignKey->getReferencedTableName()->getUnqualifiedName()->getValue();
 
                 if ($this->key($target) === $this->key($name) && $tableName !== $this->key($name)) {
-                    $referencing[] = $tableName;
+                    foreach ($foreignKey->getReferencingColumnNames() as $column) {
+                        $referencing[$tableName][] = $column->getIdentifier()->getValue();
+                    }
                 }
             }
         }
 
-        return array_values(array_unique($referencing));
+        return array_map(static fn (array $columns): array => array_values(array_unique($columns)), $referencing);
     }
 
     private function key(string $name): string

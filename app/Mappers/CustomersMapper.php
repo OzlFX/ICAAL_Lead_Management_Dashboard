@@ -28,4 +28,16 @@ final class CustomersMapper extends AbstractMapper implements CustomersMapperInt
 
         return $customer;
     }
+
+    public function update(Customer $customer): Customer
+    {
+        $this->save($customer);
+
+        return $customer;
+    }
+
+    public function delete(Customer $customer): void
+    {
+        $this->remove($customer);
+    }
 }

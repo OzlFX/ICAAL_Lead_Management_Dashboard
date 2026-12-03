@@ -8,7 +8,7 @@ import { httpClient } from './httpClient';
 export const leadsApi = {
     /**
      * Resolves to { data: [leads], meta: { seesEverything, business, sender, canAllocate, businesses,
-     * canUpdateStatus, statusChoices, lockedStatuses, statusFilters, sourceFilters } }.
+     * canManageLeads, homeImprovements, canUpdateStatus, statusChoices, lockedStatuses, statusFilters, sourceFilters } }.
      * Pass { limit: 5 } for just the newest few, and { status: 'won' } / { source: 'form/site' }
      * for the leads with one status or source.
      */
@@ -50,6 +50,15 @@ export const leadsApi = {
     deleteNote: (portal, id, noteId) => httpClient.delete(`/${portal}/leads/${id}/notes/${noteId}`),
     /** Emails the lead's client. Resolves to { message }. */
     email: (portal, id, message) => httpClient.post(`/${portal}/leads/${id}/email`, { message }),
+    /**
+     * Management only: add a lead. Details are { name, email, phone, address, postcode,
+     * homeImprovementId, source, details, business_id }. Resolves to the new lead.
+     */
+    create: async (details) => (await httpClient.post('/management/leads', details)).data,
+    /** Management only: change a lead's details (as create, without business_id). Resolves to the updated lead. */
+    update: async (id, details) => (await httpClient.put(`/management/leads/${id}`, details)).data,
+    /** Management only: delete a lead for good, with its history, notes and sent-email records. */
+    remove: (id) => httpClient.delete(`/management/leads/${id}`),
     /** Management only: give the lead to a business (or null to take it away). Resolves to the updated lead. */
     allocate: async (id, businessId) =>
         (await httpClient.put(`/management/leads/${id}/allocation`, { business_id: businessId })).data,
