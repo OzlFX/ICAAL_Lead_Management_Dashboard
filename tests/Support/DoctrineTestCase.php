@@ -5,19 +5,27 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Contracts\Mappers\BusinessesMapperInterface;
+use App\Contracts\Mappers\CustomersMapperInterface;
+use App\Contracts\Mappers\EnquiriesMapperInterface;
 use App\Contracts\Mappers\HomeImprovementsMapperInterface;
+use App\Contracts\Mappers\LeadStatusesMapperInterface;
 use App\Contracts\Mappers\PortalsMapperInterface;
 use App\Contracts\Mappers\RolesMapperInterface;
 use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
 use App\Entities\Business;
+use App\Entities\Customer;
+use App\Entities\Enquiry;
 use App\Entities\HomeImprovement;
+use App\Entities\LeadStatus;
 use App\Entities\Portal;
 use App\Entities\Role;
 use App\Entities\User;
 use App\Entities\UserPermission;
 use App\Enums\PortalType;
+use App\Enums\LeadStatusType;
 use App\Enums\RoleType;
+use App\Services\ProfileService;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Illuminate\Contracts\Hashing\Hasher;
@@ -95,12 +103,18 @@ abstract class DoctrineTestCase extends TestCase
         RoleType $role = RoleType::Admin,
         ?Business $business = null,
     ): UserPermission {
-        return $this->app->make(UserPermissionsMapperInterface::class)->insert(new UserPermission(
+        $permissions = $this->app->make(UserPermissionsMapperInterface::class);
+        $permission = $permissions->insert(new UserPermission(
             $user,
             $this->app->make(PortalsMapperInterface::class)->findOrFail($portal->value),
             $this->app->make(RolesMapperInterface::class)->findOrFail($role->value),
             $business,
         ));
+
+        // As in the app: the profile mirrors the user's first permission.
+        $this->app->make(ProfileService::class)->syncAccess($user, $permissions->findForUser($user));
+
+        return $permission;
     }
 
     /**
@@ -152,6 +166,45 @@ abstract class DoctrineTestCase extends TestCase
         foreach (self::HOME_IMPROVEMENTS as $name) {
             $improvements->insert(new HomeImprovement($name));
         }
+
+        $statuses = $this->app->make(LeadStatusesMapperInterface::class);
+
+        foreach (LeadStatusType::cases() as $status) {
+            self::assertSeededId($status->value, $statuses->insert(new LeadStatus($status->label()))->getId());
+        }
+    }
+
+    /**
+     * An enquiry (lead) from a new customer, optionally already assigned to
+     * $business (status Allocated; otherwise Unallocated).
+     */
+    protected function createEnquiry(
+        string $name = 'Sam Client',
+        string $email = 'sam@client.example',
+        string $improvement = 'Solar',
+        ?Business $assignedTo = null,
+        ?string $details = null,
+        string $source = Enquiry::SOURCE_ENQUIRY_FORM,
+    ): Enquiry {
+        // One customer per email, as in the app.
+        $customers = $this->app->make(CustomersMapperInterface::class);
+        $customer = $customers->findByEmail(Customer::normaliseEmail($email))
+            ?? $customers->insert(new Customer($name, $email, '01234 567890', "1 Client Road\nTown", 'cl1 1nt'));
+        $statuses = $this->app->make(LeadStatusesMapperInterface::class);
+
+        $enquiry = new Enquiry(
+            $customer,
+            $this->homeImprovement($improvement),
+            $statuses->findOrFail(LeadStatusType::Unallocated->value),
+            $source,
+            $details,
+        );
+
+        if ($assignedTo !== null) {
+            $enquiry->allocate($assignedTo, $statuses->findOrFail(LeadStatusType::Allocated->value));
+        }
+
+        return $this->app->make(EnquiriesMapperInterface::class)->insert($enquiry);
     }
 
     private static function assertSeededId(int $expected, ?int $actual): void

@@ -43,6 +43,8 @@ function xsrfToken() {
 
 async function request(method, path, body = undefined) {
     const token = xsrfToken();
+    // FormData (file uploads) sets its own multipart Content-Type.
+    const isForm = body instanceof FormData;
 
     const response = await fetch(`${BASE_URL}${path}`, {
         method,
@@ -51,9 +53,9 @@ async function request(method, path, body = undefined) {
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
             ...(token && { 'X-XSRF-TOKEN': token }),
-            ...(body !== undefined && { 'Content-Type': 'application/json' }),
+            ...(body !== undefined && !isForm && { 'Content-Type': 'application/json' }),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
 
     if (response.status === 204) {
@@ -83,4 +85,6 @@ export const httpClient = {
     post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
     delete: (path) => request('DELETE', path),
+    /** POST a FormData body (multipart), e.g. a file upload. */
+    upload: (path, formData) => request('POST', path, formData),
 };

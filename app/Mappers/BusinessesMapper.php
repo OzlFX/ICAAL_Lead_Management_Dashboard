@@ -22,6 +22,40 @@ final class BusinessesMapper extends AbstractMapper implements BusinessesMapperI
         return ['name' => 'ASC'];
     }
 
+    public function findAllActive(?int $limit = null): array
+    {
+        /** @var list<Business> */
+        return $this->select('b')
+            ->where('b.archived = :archived')
+            ->setParameter('archived', false)
+            ->orderBy('b.name', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    public function findActive(string $id): ?Business
+    {
+        return $this->findOneBy(['id' => $id, 'archived' => false]);
+    }
+
+    public function findAllArchived(): array
+    {
+        /** @var list<Business> */
+        return $this->select('b')
+            ->where('b.archived = :archived')
+            ->setParameter('archived', true)
+            ->orderBy('b.archivedAt', 'DESC')
+            ->addOrderBy('b.name', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    public function findArchived(string $id): ?Business
+    {
+        return $this->findOneBy(['id' => $id, 'archived' => true]);
+    }
+
     public function insert(Business $business): Business
     {
         $this->save($business);

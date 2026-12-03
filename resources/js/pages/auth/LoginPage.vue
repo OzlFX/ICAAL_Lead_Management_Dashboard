@@ -35,7 +35,7 @@ async function signIn() {
 
 <template>
     <div class="auth-card">
-        <FormSection title="Sign in" description="Use your ICAAL email address and password.">
+        <FormSection title="Sign In" description="Use your ICAAL email address and password.">
             <form class="form-stack" novalidate @submit.prevent="signIn">
                 <FormField
                     id="login-email"

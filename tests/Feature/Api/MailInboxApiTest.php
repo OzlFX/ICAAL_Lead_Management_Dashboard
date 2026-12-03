@@ -31,6 +31,17 @@ final class MailInboxApiTest extends DoctrineTestCase
     }
 
     #[Test]
+    public function theDashboardCardGetsJustTheNewest(): void
+    {
+        $this->sendEmail('One');
+        $this->sendEmail('Two');
+        $this->sendEmail('Three');
+
+        $this->getJson('/api/mail/inbox?limit=2')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/mail/inbox')->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    #[Test]
     public function theInboxCanBeCleared(): void
     {
         $this->sendEmail('One');

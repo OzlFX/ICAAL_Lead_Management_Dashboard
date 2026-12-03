@@ -10,6 +10,9 @@ use InvalidArgumentException;
  * Library-agnostic description of an email.
  *
  * Immutable: use the with*() methods to derive a changed copy.
+ *
+ * $replyTo is where the recipient's reply goes, e.g. a business's address
+ * on a lead email sent from the site's own address.
  */
 final readonly class MailMessage
 {
@@ -22,6 +25,7 @@ final readonly class MailMessage
         public string $textBody,
         public ?string $htmlBody = null,
         public ?MailAddress $from = null,
+        public ?MailAddress $replyTo = null,
     ) {
         if ($to === []) {
             throw new InvalidArgumentException('A mail message needs at least one recipient.');
@@ -40,6 +44,6 @@ final readonly class MailMessage
 
     public function withFrom(MailAddress $from): self
     {
-        return new self($this->to, $this->subject, $this->textBody, $this->htmlBody, $from);
+        return new self($this->to, $this->subject, $this->textBody, $this->htmlBody, $from, $this->replyTo);
     }
 }

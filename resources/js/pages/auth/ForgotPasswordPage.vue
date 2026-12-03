@@ -29,7 +29,7 @@ async function sendLink() {
 <template>
     <div class="auth-card">
         <FormSection
-            title="Forgot your password?"
+            title="Forgot Your Password?"
             description="Enter your email address and we'll email you a link to reset your password."
         >
             <AlertMessage v-if="sentMessage" tone="success" :message="sentMessage">

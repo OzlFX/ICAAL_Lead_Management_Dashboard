@@ -5,15 +5,24 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Data\EnquiryDetails;
-use App\Entities\Enquiry;
+use App\Http\Requests\Concerns\EnquiryRules;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * The public enquiry form. Whether the home improvement exists is checked by
- * EnquiryService through the mapper (no "exists:" rule).
+ * The public Make An Enquiry form. Its source is always "form/site".
+ *
+ * It has a honeypot: a "website" field hidden from people (EnquiryPage), so
+ * only bots that fill in every field give it a value. Such a submission is
+ * not validated (a bot learns nothing from errors) and isTrapped() tells the
+ * controller to answer as usual without storing anything.
  */
 final class SubmitEnquiryRequest extends FormRequest
 {
+    use EnquiryRules;
+
+    /** The honeypot field's name. */
+    public const string HONEYPOT = 'website';
+
     public function authorize(): bool
     {
         return true;
@@ -24,24 +33,17 @@ final class SubmitEnquiryRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255'],
-            'phone' => ['required', 'string', 'max:50', 'regex:/^[0-9+()\-\s]{7,}$/'],
-            'homeImprovementId' => ['required', 'integer', 'min:1'],
-            'details' => ['nullable', 'string', 'max:' . Enquiry::MAX_DETAILS_LENGTH],
-        ];
+        return $this->isTrapped() ? [] : $this->enquiryRules();
     }
 
     /**
-     * @return array<string, string>
+     * Whether the hidden honeypot field was filled in: sent by a bot.
      */
-    public function attributes(): array
+    public function isTrapped(): bool
     {
-        return [
-            'homeImprovementId' => 'home improvement',
-            'phone' => 'phone number',
-        ];
+        $value = $this->input(self::HONEYPOT);
+
+        return $value !== null && (! is_string($value) || trim($value) !== '');
     }
 
     /**
@@ -57,14 +59,6 @@ final class SubmitEnquiryRequest extends FormRequest
 
     public function details(): EnquiryDetails
     {
-        $details = $this->validated('details');
-
-        return new EnquiryDetails(
-            name: $this->string('name')->toString(),
-            email: $this->string('email')->toString(),
-            phone: $this->string('phone')->toString(),
-            homeImprovementId: $this->integer('homeImprovementId'),
-            details: is_string($details) ? $details : null,
-        );
+        return $this->enquiryDetails();
     }
 }

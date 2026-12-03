@@ -22,8 +22,35 @@ enum Ability: string
     /** Users page: Management Super Admins/Admins, Installer Admins with a business. */
     case ManageUsers = 'manage-users';
 
-    /** Businesses page: Management Super Admins. */
+    /** Installers page (businesses: create, view, edit, archive, restore, and their users): Management Super Admins and Admins. */
     case ManageBusinesses = 'manage-businesses';
+
+    /** Business settings page (their own business only): Installer (Super) Admins with a business. */
+    case ManageOwnBusiness = 'manage-own-business';
+
+    /** Assign leads to installer businesses (Leads page "Assign"): everyone in Management. */
+    case AllocateLeads = 'allocate-leads';
+
+    /** Create, edit and delete leads (Leads page "Add lead", "Edit", "Delete"): everyone in Management. */
+    case ManageLeads = 'manage-leads';
+
+    /**
+     * Change lead statuses, to LeadStatusType::choicesIn() the portal:
+     * everyone in Management (Rejected, Leads page "Reject"), and every
+     * Installer role with a business (In Progress, Won, Lost on leads
+     * allocated to it, Leads page "Update status").
+     */
+    case UpdateLeadStatus = 'update-lead-status';
+
+    /** Add notes to leads allocated to their business (lead details popup): every Installer role with a business. */
+    case AddLeadNotes = 'add-lead-notes';
+
+    /**
+     * See their own business's details (installer dashboard's business
+     * card): every Installer role with a business. Changing them still
+     * needs ManageOwnBusiness.
+     */
+    case ViewOwnBusiness = 'view-own-business';
 
     public function allows(UserPermission $permission): bool
     {
@@ -36,7 +63,18 @@ enum Ability: string
                 PortalType::Installer => ($role === RoleType::SuperAdmin || $role === RoleType::Admin)
                     && $permission->getBusiness() !== null,
             },
-            self::ManageBusinesses => $portal === PortalType::Management && $role === RoleType::SuperAdmin,
+            self::ManageBusinesses => $portal === PortalType::Management
+                && ($role === RoleType::SuperAdmin || $role === RoleType::Admin),
+            self::ManageOwnBusiness => $portal === PortalType::Installer
+                && ($role === RoleType::SuperAdmin || $role === RoleType::Admin)
+                && $permission->getBusiness() !== null,
+            self::AllocateLeads, self::ManageLeads => $portal === PortalType::Management,
+            self::UpdateLeadStatus => match ($portal) {
+                PortalType::Management => true,
+                PortalType::Installer => $permission->getBusiness() !== null,
+            },
+            self::AddLeadNotes, self::ViewOwnBusiness => $portal === PortalType::Installer
+                && $permission->getBusiness() !== null,
         };
     }
 

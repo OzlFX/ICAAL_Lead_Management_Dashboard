@@ -37,7 +37,7 @@ onMounted(async () => {
     <AlertMessage :message="error" />
     <p v-if="loading" class="muted">Loading…</p>
     <div v-else-if="session && access" class="welcome">
-        <h1>Welcome back</h1>
+        <h1>Welcome Back</h1>
         <p class="muted">
             You're signed in to the {{ access.label }} portal as {{ session.user.email }}, with the
             {{ access.role.label }} role.

@@ -6,6 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Auth\AuthenticatedUser;
 use App\Contracts\Mappers\CaughtEmailsMapperInterface;
+use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Contracts\Mappers\UsersMapperInterface;
 use App\Entities\Business;
 use App\Entities\User;
@@ -92,18 +93,21 @@ final class UserManagementTest extends DoctrineTestCase
         $this->actAs($this->superAdmin);
 
         $this->getJson('/api/auth/session')
-            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-businesses']);
+            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-businesses', 'allocate-leads', 'manage-leads', 'update-lead-status']);
 
         $this->actAs($this->createUser('admin@example.com', PortalType::Management, RoleType::Admin));
-        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['manage-users']);
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-businesses', 'allocate-leads', 'manage-leads', 'update-lead-status']);
+
+        $this->actAs($this->createUser('staff@example.com', PortalType::Management, RoleType::Staff));
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['allocate-leads', 'manage-leads', 'update-lead-status']);
 
         $this->actAs($this->installer('ia@example.com', $this->acme, RoleType::Admin));
         $this->getJson('/api/auth/session')
-            ->assertJsonPath('data.portals.0.abilities', ['manage-users'])
+            ->assertJsonPath('data.portals.0.abilities', ['manage-users', 'manage-own-business', 'update-lead-status', 'add-lead-notes', 'view-own-business'])
             ->assertJsonPath('data.portals.0.business.name', 'Acme Installs');
 
         $this->actAs($this->installer('is@example.com', $this->acme));
-        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', []);
+        $this->getJson('/api/auth/session')->assertJsonPath('data.portals.0.abilities', ['update-lead-status', 'add-lead-notes', 'view-own-business']);
     }
 
     /*
@@ -113,7 +117,7 @@ final class UserManagementTest extends DoctrineTestCase
     */
 
     #[Test]
-    public function superAdminsSeeEveryoneAndManageEveryoneButSuperAdminsAndThemselves(): void
+    public function superAdminsSeeAndManageEveryoneExceptSuperAdmins(): void
     {
         $this->createUser('other-boss@example.com', PortalType::Management, RoleType::SuperAdmin);
         $this->createUser('manager@example.com', PortalType::Management, RoleType::Staff);
@@ -121,11 +125,10 @@ final class UserManagementTest extends DoctrineTestCase
 
         $response = $this->actAs($this->superAdmin)->getJson('/api/management/users')->assertOk();
 
+        // Super Admins (including the signed-in one) are not listed at all.
         self::assertSame([
-            'boss@example.com' => false,
             'fitter@example.com' => true,
             'manager@example.com' => true,
-            'other-boss@example.com' => false,
         ], $this->manageableByEmail($response->json('data')));
 
         $response
@@ -217,19 +220,36 @@ final class UserManagementTest extends DoctrineTestCase
     }
 
     #[Test]
-    public function superAdminsAreProtectedFromEditsAndRemoval(): void
+    public function superAdminAccountsAreNotReachableFromTheUsersPage(): void
     {
         $other = $this->createUser('other-boss@example.com', PortalType::Management, RoleType::SuperAdmin);
 
-        $this->actAs($this->superAdmin)
-            ->putJson("/api/management/users/{$other->getId()}", $this->details('other-boss@example.com', PortalType::Management))
-            ->assertForbidden();
-        $this->deleteJson("/api/management/users/{$other->getId()}")->assertForbidden();
+        $this->actAs($this->superAdmin);
 
-        $this->deleteJson("/api/management/users/{$this->superAdmin->getId()}")
+        foreach ([$other, $this->superAdmin] as $superAdmin) {
+            $this->putJson("/api/management/users/{$superAdmin->getId()}", $this->details('x@example.com', PortalType::Management))
+                ->assertNotFound();
+            $this->deleteJson("/api/management/users/{$superAdmin->getId()}")->assertNotFound();
+        }
+
+        $this->clearIdentityMap();
+        self::assertSame('other-boss@example.com', $this->users()->findOrFail((string) $other->getId())->getEmail());
+    }
+
+    #[Test]
+    public function adminsCantEditOrRemoveThemselves(): void
+    {
+        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
+
+        $this->actAs($admin)
+            ->getJson('/api/management/users')
+            ->assertJsonPath('data.0.email', 'admin@example.com')
+            ->assertJsonPath('data.0.canManage', false);
+
+        $this->deleteJson("/api/management/users/{$admin->getId()}")
             ->assertUnprocessable()
             ->assertJsonPath('errors.user.0', "You can't remove your own account.");
-        $this->putJson("/api/management/users/{$this->superAdmin->getId()}", $this->details('boss@example.com', PortalType::Management))
+        $this->putJson("/api/management/users/{$admin->getId()}", $this->details('admin@example.com', PortalType::Management))
             ->assertUnprocessable()
             ->assertJsonPath('errors.user.0', "You can't edit your own account here.");
     }
@@ -274,26 +294,69 @@ final class UserManagementTest extends DoctrineTestCase
     */
 
     #[Test]
-    public function managementAdminsSeeEveryoneButOnlyManageOtherManagers(): void
+    public function managementAdminsOnlySeeAndManageManagementUsers(): void
     {
         $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
         $this->createUser('peer@example.com', PortalType::Management, RoleType::Admin);
         $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
         $this->installer('fitter@example.com', $this->acme);
+        // Both portals: left to a Super Admin, who can give both.
+        $both = $this->createUser('both@example.com', PortalType::Management, RoleType::Staff);
+        $this->grantPortal($both, PortalType::Installer, RoleType::Staff, $this->acme);
 
         $response = $this->actAs($admin)->getJson('/api/management/users')->assertOk();
 
         self::assertSame([
             'admin@example.com' => false,
-            'boss@example.com' => false,
-            'fitter@example.com' => false,
             'peer@example.com' => true,
             'staff@example.com' => true,
         ], $this->manageableByEmail($response->json('data')));
 
+        // The form only offers the Management portal, so no businesses.
         $response
             ->assertJsonPath('meta.portals.*.type', ['management'])
             ->assertJsonPath('meta.businesses', []);
+    }
+
+    #[Test]
+    public function managementAdminsCantReachInstallersOrUsersWithBothPortals(): void
+    {
+        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
+        $fitter = $this->installer('fitter@example.com', $this->acme);
+        $both = $this->createUser('both@example.com', PortalType::Management, RoleType::Staff);
+        $this->grantPortal($both, PortalType::Installer, RoleType::Staff, $this->acme);
+
+        $this->actAs($admin);
+
+        foreach ([$fitter, $both] as $user) {
+            $this->putJson("/api/management/users/{$user->getId()}", $this->details((string) $user->getEmail(), PortalType::Management))
+                ->assertNotFound();
+            $this->deleteJson("/api/management/users/{$user->getId()}")->assertNotFound();
+            $this->get("/api/management/users/{$user->getId()}/avatar")->assertNotFound();
+        }
+
+        // Nothing changed: both still have all their access.
+        $this->clearIdentityMap();
+        self::assertCount(1, $this->app->make(UserPermissionsMapperInterface::class)->findForUser($this->users()->findOrFail((string) $fitter->getId())));
+        self::assertCount(2, $this->app->make(UserPermissionsMapperInterface::class)->findForUser($this->users()->findOrFail((string) $both->getId())));
+    }
+
+    #[Test]
+    public function managementAdminsCantGiveInstallerAccess(): void
+    {
+        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
+        $staff = $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
+
+        $this->actAs($admin)
+            ->postJson('/api/management/users', $this->details('new@example.com', PortalType::Installer, 'staff', $this->acme))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.portal.0', "You can't give access to the Installer portal.");
+
+        // Nor move a manager into the Installer portal.
+        $this->putJson("/api/management/users/{$staff->getId()}", $this->details('staff@example.com', PortalType::Installer, 'staff', $this->acme))
+            ->assertUnprocessable();
+
+        self::assertNull($this->users()->findActiveByEmail('new@example.com'));
     }
 
     #[Test]
@@ -311,26 +374,31 @@ final class UserManagementTest extends DoctrineTestCase
     }
 
     #[Test]
-    public function managementAdminsCantTouchInstallersOrSuperAdmins(): void
+    public function managementSuperAdminsStillManageInstallers(): void
     {
-        $admin = $this->createUser('admin@example.com', PortalType::Management, RoleType::Admin);
         $fitter = $this->installer('fitter@example.com', $this->acme);
 
-        $this->actAs($admin)
+        $this->actAs($this->superAdmin)
             ->postJson('/api/management/users', $this->details('new@example.com', PortalType::Installer, 'staff', $this->acme))
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.portal.0', "You can't give access to the Installer portal.");
+            ->assertCreated()
+            ->assertJsonPath('data.portals.0.business.name', 'Acme Installs');
 
-        $this->putJson("/api/management/users/{$fitter->getId()}", $this->details('fitter@example.com', PortalType::Installer, 'admin', $this->acme))
-            ->assertForbidden();
-        $this->deleteJson("/api/management/users/{$fitter->getId()}")->assertForbidden();
-        $this->deleteJson("/api/management/users/{$this->superAdmin->getId()}")->assertForbidden();
+        $this->putJson("/api/management/users/{$fitter->getId()}", $this->details('fitter@example.com', PortalType::Installer, 'admin', $this->bolt))
+            ->assertOk()
+            ->assertJsonPath('data.portals.0.role.slug', 'admin')
+            ->assertJsonPath('data.portals.0.business.name', 'Bolt Solar');
 
-        // Nor can they move a manager into the Installer portal.
-        $staff = $this->createUser('staff@example.com', PortalType::Management, RoleType::Staff);
-        $this->putJson("/api/management/users/{$staff->getId()}", $this->details('staff@example.com', PortalType::Installer, 'staff', $this->acme))
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['portal']);
+        $this->deleteJson("/api/management/users/{$fitter->getId()}")->assertNoContent();
+    }
+
+    #[Test]
+    public function managementAdminsCantReachSuperAdmins(): void
+    {
+        $this->actAs($this->createUser('admin@example.com', PortalType::Management, RoleType::Admin));
+
+        $this->putJson("/api/management/users/{$this->superAdmin->getId()}", $this->details('boss@example.com', PortalType::Management))
+            ->assertNotFound();
+        $this->deleteJson("/api/management/users/{$this->superAdmin->getId()}")->assertNotFound();
     }
 
     /*
@@ -345,12 +413,15 @@ final class UserManagementTest extends DoctrineTestCase
         $admin = $this->installer('ia@acme.example', $this->acme, RoleType::Admin);
         $this->installer('fitter@acme.example', $this->acme);
         $this->installer('fitter@bolt.example', $this->bolt);
+        $this->installer('top@acme.example', $this->acme, RoleType::SuperAdmin);
         $this->createUser('manager@example.com', PortalType::Management, RoleType::Staff);
 
+        // Own business only, and never Super Admins.
         $this->actAs($admin)
             ->getJson('/api/installer/users')
             ->assertOk()
             ->assertJsonPath('data.*.email', ['fitter@acme.example', 'ia@acme.example'])
+            ->assertJsonPath('data.*.canManage', [true, false])
             ->assertJsonPath('meta.portals.*.type', ['installer'])
             ->assertJsonPath('meta.businesses.*.name', ['Acme Installs'])
             ->assertJsonPath('meta.businessFixed', true);

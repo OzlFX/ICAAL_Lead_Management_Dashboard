@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Contracts\Mappers;
 
+use App\Entities\Business;
 use App\Entities\User;
 use App\Entities\UserPermission;
 use App\Enums\PortalType;
@@ -30,6 +31,29 @@ interface UserPermissionsMapperInterface extends MapperInterface
     public function findForActiveUsers(): array;
 
     public function findForUserAndPortal(User $user, PortalType $portal): ?UserPermission;
+
+    /**
+     * The permissions of active users that give access to $business.
+     *
+     * @return list<UserPermission>
+     */
+    public function findForBusiness(Business $business): array;
+
+    /**
+     * Every permission (any portal) of every user, active or soft-deleted,
+     * who has one for $business, in one query. By email, then portal id.
+     *
+     * @return list<UserPermission>
+     */
+    public function findForMembersOf(Business $business): array;
+
+    /**
+     * Installer permissions with no business, of active users who have no
+     * other permission, in one query. By email.
+     *
+     * @return list<UserPermission>
+     */
+    public function findUnassignedInstallers(): array;
 
     public function insert(UserPermission $permission): UserPermission;
 

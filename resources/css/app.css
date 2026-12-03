@@ -9,6 +9,7 @@
     --accent-dark: rgb(1 84 134); /* hover / active / buttons on accent panels */
     --accent-soft: rgb(230 241 248); /* tints on white */
     --on-accent: #ffffff;
+    --on-accent-border: rgb(255 255 255 / 0.35); /* lines between rows on accent panels */
     --bg: #ffffff;
     --surface: #ffffff;
     --border: rgb(214 222 230);
@@ -17,9 +18,13 @@
     --danger: rgb(180 35 24);
     --success: rgb(27 107 58);
     --backdrop: rgb(15 23 42 / 0.55); /* behind popups */
+    --status-neutral-bg: rgb(238 241 245);
+    --status-good-bg: rgb(229 244 234);
+    --status-bad-bg: rgb(253 236 234);
     --radius: 8px;
     --space: 1rem;
     --focus-ring: 0 0 0 3px rgb(255 255 255 / 0.85), 0 0 0 5px var(--accent-dark);
+    --font-heading: Helvetica, 'Helvetica Neue', Arial, sans-serif;
 
     color-scheme: light;
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -39,6 +44,25 @@ h1,
 h2 {
     margin: 0 0 0.35rem;
     line-height: 1.25;
+}
+
+/*
+ * Every heading, on every page (popup titles and the header's app name too):
+ * Helvetica, bold, each word starting with a capital. Headings are written
+ * in Title Case; capitalize also covers data shown in one (a customer's
+ * name). Never put an email address in a heading: it would be capitalised.
+ */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.app-header-name {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-transform: capitalize;
 }
 
 h1 {
@@ -76,6 +100,11 @@ a {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
+}
+
+.layout-body {
+    position: relative;
+    flex: 1;
 }
 
 .layout-main {
@@ -171,6 +200,468 @@ a {
     box-shadow: inset 4px 0 0 var(--on-accent);
 }
 
+/* Signed-in user at the bottom of the nav. */
+.side-nav-user {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: auto;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+}
+
+.side-nav-user-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.icon-button {
+    display: inline-flex;
+    padding: 0.35rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+}
+
+.icon-button:hover {
+    background: var(--accent-soft);
+}
+
+/* Profile pictures (UserAvatar): photo or initials. */
+.avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+}
+
+.avatar-md {
+    width: 2.25rem;
+    height: 2.25rem;
+    font-size: 0.85rem;
+}
+
+.avatar-lg {
+    width: 4.5rem;
+    height: 4.5rem;
+    font-size: 1.4rem;
+    border: 2px solid var(--on-accent);
+}
+
+.avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Users page: picture, name and email in the first column. */
+.user-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.user-cell > span:last-child {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere; /* long emails wrap instead of widening the table */
+}
+
+/* Top of a user's profile popup: big picture, name and access. */
+.profile-summary {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.profile-summary > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.profile-picture {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.profile-picture-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.profile-picture-actions .field-hint,
+.profile-picture-actions .field-error {
+    flex-basis: 100%;
+}
+
+/* Dashboard: cards on the left, other panels beside them. */
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space);
+    align-items: start;
+}
+
+/*
+ * Details on an information card (e.g. the installer's business): each
+ * label/value pair is one cell. As many cells sit side by side as fit the
+ * width (at least 13rem each), flowing onto more rows as it narrows, down
+ * to one per row. Use <dl class="detail-grid"> with a <div> per pair.
+ */
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0.9rem 1.5rem;
+    margin: 0.75rem 0 1rem;
+}
+
+.detail-grid > div {
+    min-width: 0;
+}
+
+.detail-grid dt {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-bottom: 0.15rem;
+}
+
+.detail-grid dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* The same details inside a popup (accent background): readable labels and notes. */
+.form-section .detail-grid dt,
+.form-section .detail-grid .muted {
+    color: var(--on-accent);
+    opacity: 0.85;
+}
+
+/* What a confirmation popup will do, as a short list. */
+.confirm-list {
+    margin: 0 0 0.5rem;
+    padding-left: 1.25rem;
+}
+
+.confirm-list li + li {
+    margin-top: 0.25rem;
+}
+
+/* A full-width card under the Leads/Users row (e.g. Sent Emails). */
+.panel.dashboard-below,
+.dashboard-grid.dashboard-below {
+    margin-top: var(--space);
+}
+
+/* A card list item's title that opens it elsewhere (e.g. an email in the inbox). */
+.card-list-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.card-list-link:hover,
+.card-list-link:focus-visible {
+    color: var(--accent);
+    text-decoration: underline;
+}
+
+/* Only one card (no Users card): Leads takes the full width. */
+.dashboard-grid.dashboard-grid-single {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.dashboard-grid > .panel {
+    margin-bottom: 0;
+}
+
+/* A card's title and button, with a blue line just below them. */
+.dashboard-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 3px solid var(--accent);
+}
+
+.dashboard-card-header h2 {
+    margin: 0;
+}
+
+.card-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.card-list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.card-list-item:last-child {
+    border-bottom: 0;
+}
+
+.card-list-item div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* Lead status labels (LeadStatusBadge). */
+.status-badge {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.status-unallocated {
+    background: var(--status-neutral-bg);
+    color: var(--muted);
+}
+
+.status-won {
+    background: var(--status-good-bg);
+    color: var(--success);
+}
+
+.status-lost,
+.status-rejected {
+    background: var(--status-bad-bg);
+    color: var(--danger);
+}
+
+/* A table row that opens something when clicked (e.g. a lead). */
+.clickable-row {
+    cursor: pointer;
+}
+
+.clickable-row:hover,
+.clickable-row:focus-visible {
+    background: var(--accent-soft);
+    outline: none;
+}
+
+.clickable-row:focus-visible td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* A button that looks like a link. */
+.link-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.link-button:hover {
+    color: var(--accent-dark);
+}
+
+/* Details list inside a popup (accent background). */
+.meta.meta-on-accent dt {
+    color: var(--on-accent);
+    opacity: 0.85;
+}
+
+/* A lead's status history, inside its details popup (accent background). */
+.status-history {
+    margin: 1.25rem 0;
+}
+
+.status-history h3 {
+    font-size: 1rem;
+    margin: 0 0 0.5rem;
+}
+
+.status-history-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.status-history-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* A lead's notes, inside its details popup (accent background). */
+.lead-notes {
+    margin: 1.25rem 0;
+}
+
+.lead-notes-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.lead-notes-header h3 {
+    font-size: 1rem;
+    margin: 0;
+}
+
+.lead-notes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.lead-notes-list li p {
+    margin: 0 0 0.2rem;
+}
+
+.lead-note-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.lead-note-footer .button-row {
+    gap: 0.4rem;
+}
+
+/* The note being deleted, shown in the confirmation popup. */
+.lead-note-preview {
+    border-left: 3px solid var(--on-accent);
+    padding-left: 0.75rem;
+    opacity: 0.9;
+    margin: 0;
+}
+
+/* A business's users, inside its details popup on the Installers page (accent background). */
+.business-users {
+    margin: 1.25rem 0;
+}
+
+.business-users-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.business-users-header h3 {
+    font-size: 1rem;
+    margin: 0;
+}
+
+.business-users-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.business-users-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.business-users-list li.is-disabled strong {
+    opacity: 0.75;
+}
+
+.business-users-list .button-row {
+    gap: 0.4rem;
+}
+
+/* An installer's leads, in its details popup (accent background). */
+.business-leads {
+    margin: 1.25rem 0;
+}
+
+.business-leads h3 {
+    font-size: 1rem;
+    margin: 0 0 0.5rem;
+}
+
+.business-leads-scroll {
+    overflow-x: auto;
+}
+
+.table.business-leads-table th,
+.table.business-leads-table td {
+    color: var(--on-accent);
+    border-bottom-color: var(--on-accent-border);
+    vertical-align: top;
+}
+
+.business-leads-table .nowrap {
+    white-space: nowrap;
+}
+
+/* Below the Edit business form: a line keeps it apart from Save changes. */
+.business-users.business-users-separated {
+    margin-bottom: 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--on-accent);
+}
+.button.button-small {
+    padding: 0.25rem 0.65rem;
+    font-size: 0.85rem;
+}
+
+.status-history-note {
+    color: var(--on-accent);
+    opacity: 0.85;
+    font-size: 0.875rem;
+    margin: 0;
+}
+
 .portal-main {
     flex: 1;
     min-width: 0;
@@ -221,6 +712,19 @@ a {
 
 .form-section-title {
     font-size: 1.35rem;
+}
+
+/* A compact accent bar of filters above a list (e.g. Leads by status). */
+.form-section.filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+}
+
+.filter-bar .field {
+    min-width: 14rem;
 }
 
 .form-section-description {
@@ -464,6 +968,22 @@ a {
     max-width: 600px;
 }
 
+/* The enquiry form's honeypot field: off screen, never seen or tabbed to by people. */
+.honeypot {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+/* Signed-in users only: top left of the page (SimpleLayout's .layout-body), outside the centred card. */
+.enquiry-back {
+    position: absolute;
+    top: 1rem;
+    left: 1.5rem;
+}
+
 /* ---------------------------------------------------------------- Inbox */
 
 .inbox {
@@ -573,6 +1093,10 @@ a {
     overflow: auto;
 }
 
+.modal.modal-wide {
+    width: min(1100px, calc(100vw - 2rem));
+}
+
 .modal::backdrop {
     background: var(--backdrop);
 }
@@ -627,9 +1151,14 @@ a {
     letter-spacing: 0.03em;
 }
 
+/* Row buttons sit side by side, and stack when the table runs out of room. */
 .table-actions {
     text-align: right;
+}
+
+.table-actions .button {
     white-space: nowrap;
+    margin: 0.15rem 0;
 }
 
 .table-actions .button + .button {
@@ -661,6 +1190,10 @@ a {
 @media (max-width: 760px) {
     .portal {
         flex-direction: column;
+    }
+
+    .dashboard-grid {
+        grid-template-columns: 1fr;
     }
 
     .side-nav {

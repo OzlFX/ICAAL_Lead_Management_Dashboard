@@ -1,0 +1,104 @@
+{
+  "info": {
+    "_postman_id": "acf4106a-dd37-40be-9101-22a10cf73aed",
+    "name": "ICAAL",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "60715675",
+    "_collection_link": "https://go.postman.co/collection/60715675-acf4106a-dd37-40be-9101-22a10cf73aed?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "Enquires",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              ""
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-XSRF-TOKEN",
+            "value": "{{xsrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"name\": \"Jane Doe\",\r\n    \"email\": \"jane.doe@example.com\",\r\n    \"phone\": \"07700 900123\",\r\n    \"address\": \"1 Example Street\\nExampletown\",\r\n    \"postcode\": \"AB1 2CD\",\r\n    \"homeImprovementId\": 1,\r\n    \"details\": \"We'd like a quote for solar panels on a south-facing roof.\"\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:8000/api/enquiries",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "enquiries"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Enquiry Options",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const token = pm.cookies.get('XSRF-TOKEN');",
+              "pm.collectionVariables.set('xsrf', token ? decodeURIComponent(token) : '');",
+              "console.log('xsrf set:', !!token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8000/api/enquiries/options",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "enquiries",
+            "options"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "xsrf",
+      "value": ""
+    }
+  ]
+}

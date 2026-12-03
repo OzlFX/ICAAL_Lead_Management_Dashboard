@@ -36,6 +36,8 @@ final readonly class LocalMailCatcher implements MailTransportInterface
             subject: $message->subject,
             textBody: $message->textBody,
             htmlBody: $message->htmlBody,
+            replyToAddress: $message->replyTo?->email,
+            replyToName: $message->replyTo?->name,
         ));
     }
 }

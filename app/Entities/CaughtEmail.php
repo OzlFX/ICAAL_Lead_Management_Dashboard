@@ -37,7 +37,21 @@ class CaughtEmail
         private string $textBody,
         #[ORM\Column(name: 'html_body', type: Types::TEXT, nullable: true)]
         private ?string $htmlBody = null,
+        #[ORM\Column(name: 'reply_to_address', type: Types::STRING, length: 255, nullable: true)]
+        private ?string $replyToAddress = null,
+        #[ORM\Column(name: 'reply_to_name', type: Types::STRING, length: 255, nullable: true)]
+        private ?string $replyToName = null,
     ) {
+    }
+
+    public function getReplyToAddress(): ?string
+    {
+        return $this->replyToAddress;
+    }
+
+    public function getReplyToName(): ?string
+    {
+        return $this->replyToName;
     }
 
     public function getFromAddress(): string

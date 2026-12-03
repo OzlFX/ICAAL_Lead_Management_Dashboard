@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ListCaughtEmailsRequest;
 use App\Http\Resources\CaughtEmailResource;
 use App\Services\MailInboxService;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -19,9 +20,12 @@ final class CaughtEmailsController extends Controller
     {
     }
 
-    public function index(): AnonymousResourceCollection
+    /**
+     * The newest emails (?limit= for just a few, up to 50).
+     */
+    public function index(ListCaughtEmailsRequest $request): AnonymousResourceCollection
     {
-        return CaughtEmailResource::collection($this->inbox->latest());
+        return CaughtEmailResource::collection($this->inbox->latest($request->limit()));
     }
 
     public function show(int $id): CaughtEmailResource

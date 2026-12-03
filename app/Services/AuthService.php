@@ -6,11 +6,15 @@ namespace App\Services;
 
 use App\Auth\AuthenticatedUser;
 use App\Auth\AuthSession;
+use App\Auth\BusinessMemberScope;
 use App\Auth\LeadScope;
 use App\Auth\UserManagementScope;
+use App\Entities\Business;
+use App\Enums\Ability;
 use App\Enums\PortalType;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use App\Contracts\Mappers\ProfilesMapperInterface;
 use App\Contracts\Mappers\UserPermissionsMapperInterface;
 use App\Entities\User;
 use App\Exceptions\InvalidCredentialsException;
@@ -30,6 +34,7 @@ final readonly class AuthService
     public function __construct(
         private StatefulGuard $guard,
         private UserPermissionsMapperInterface $permissions,
+        private ProfilesMapperInterface $profiles,
     ) {
     }
 
@@ -96,6 +101,20 @@ final readonly class AuthService
     }
 
     /**
+     * The signed-in manager's scope over businesses' users (Installers page).
+     *
+     * @throws AuthenticationException
+     * @throws AuthorizationException when they may not manage businesses
+     */
+    public function businessMemberScope(): BusinessMemberScope
+    {
+        $session = $this->currentSession() ?? throw new AuthenticationException();
+
+        return BusinessMemberScope::for($session)
+            ?? throw new AuthorizationException("You don't have permission to manage installers.");
+    }
+
+    /**
      * Which leads the signed-in user sees in $portal.
      *
      * @throws AuthenticationException
@@ -109,11 +128,37 @@ final readonly class AuthService
             ?? throw new AuthorizationException('You do not have access to this portal.');
     }
 
+    /**
+     * The signed-in user's own business, through an Installer permission
+     * granting $needed: "view-own-business" to see its details,
+     * "manage-own-business" (the default) to change its settings.
+     *
+     * @throws AuthenticationException
+     * @throws AuthorizationException
+     */
+    public function ownBusiness(Ability $needed = Ability::ManageOwnBusiness): Business
+    {
+        $session = $this->currentSession() ?? throw new AuthenticationException();
+        $permission = $session->permissionFor(PortalType::Installer);
+
+        if ($permission === null || ! $needed->allows($permission)) {
+            throw new AuthorizationException(
+                $needed === Ability::ManageOwnBusiness
+                    ? "You don't have permission to change this business's settings."
+                    : "You don't have permission to see this business.",
+            );
+        }
+
+        return $permission->getBusiness() ?? throw new AuthorizationException('Your account has no business.');
+    }
+
     private function sessionFor(User $user): ?AuthSession
     {
         $permissions = $this->permissions->findForUser($user);
 
-        return $permissions === [] ? null : new AuthSession($user, $permissions);
+        return $permissions === []
+            ? null
+            : new AuthSession($user, $permissions, $this->profiles->findForUser($user));
     }
 
     private function rejectWithoutPortal(): never

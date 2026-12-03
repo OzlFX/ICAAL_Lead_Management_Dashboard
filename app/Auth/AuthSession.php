@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
+use App\Entities\Profile;
 use App\Entities\User;
 use App\Entities\UserPermission;
 use App\Enums\PortalType;
@@ -20,8 +21,11 @@ final readonly class AuthSession extends UserAccount
     /**
      * @param non-empty-list<UserPermission> $permissions In portal id order.
      */
-    public function __construct(User $user, array $permissions)
-    {
+    public function __construct(
+        User $user,
+        array $permissions,
+        public ?Profile $profile = null,
+    ) {
         if ($permissions === []) {
             throw new InvalidArgumentException('A session needs at least one portal permission.');
         }

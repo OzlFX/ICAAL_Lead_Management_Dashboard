@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Auth\AuthenticatedUser;
-use App\Contracts\Mappers\EnquiriesMapperInterface;
-use App\Entities\Enquiry;
+use App\Entities\Business;
 use App\Entities\User;
 use App\Enums\PortalType;
 use App\Enums\RoleType;
@@ -16,18 +15,25 @@ use Tests\Support\DoctrineTestCase;
 
 /**
  * The Leads page: which enquiries each user sees is decided on the server.
- * Management sees every enquiry; installers see only those whose home
- * improvement is their business's type.
+ * Management sees every enquiry; installers see only those Management has
+ * assigned to their business (the business's type no longer matters).
  */
 final class LeadsTest extends DoctrineTestCase
 {
+    private Business $sunny;
+
+    private Business $warm;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->enquiry('Sol One', 'Solar');
-        $this->enquiry('Boil One', 'Boiler');
-        $this->enquiry('Sol Two', 'Solar');
+        $this->sunny = $this->createBusiness('Sunny Panels', 'Solar');
+        $this->warm = $this->createBusiness('Warm Homes', 'Boiler');
+
+        $this->createEnquiry('Sol One', 'sol1@client.example', 'Solar', $this->sunny);
+        $this->createEnquiry('Boil One', 'boil@client.example', 'Boiler', $this->warm);
+        $this->createEnquiry('Sol Two', 'sol2@client.example', 'Solar');
     }
 
     /**
@@ -44,14 +50,21 @@ final class LeadsTest extends DoctrineTestCase
 
     #[Test]
     #[DataProvider('managementRoles')]
-    public function managementSeesEveryLeadNewestFirst(RoleType $role): void
+    public function managementSeesEveryLeadNewestFirstAndCanAssign(RoleType $role): void
     {
         $this->actAs($this->createUser('manager@example.com', PortalType::Management, $role));
 
         $this->getJson('/api/management/leads')
             ->assertOk()
-            ->assertJsonPath('data.*.name', ['Sol Two', 'Boil One', 'Sol One'])
-            ->assertJsonPath('meta.seesEverything', true);
+            ->assertJsonPath('data.*.customer.name', ['Sol Two', 'Boil One', 'Sol One'])
+            ->assertJsonPath('data.0.status.label', 'Unallocated')
+            ->assertJsonPath('data.0.business', null)
+            ->assertJsonPath('data.0.source', 'form/site')
+            ->assertJsonPath('data.1.status.label', 'Allocated')
+            ->assertJsonPath('data.1.business.name', 'Warm Homes')
+            ->assertJsonPath('meta.seesEverything', true)
+            ->assertJsonPath('meta.canAllocate', true)
+            ->assertJsonPath('meta.businesses.*.name', ['Sunny Panels', 'Warm Homes']);
     }
 
     /**
@@ -64,27 +77,20 @@ final class LeadsTest extends DoctrineTestCase
 
     #[Test]
     #[DataProvider('installerRoles')]
-    public function installersOnlySeeLeadsOfTheirBusinessesType(RoleType $role): void
+    public function installersOnlySeeLeadsAssignedToTheirBusiness(RoleType $role): void
     {
-        $business = $this->createBusiness('Sunny Panels', 'Solar');
-        $this->actAs($this->createUser('fitter@example.com', PortalType::Installer, $role, business: $business));
+        $this->actAs($this->createUser('fitter@example.com', PortalType::Installer, $role, business: $this->sunny));
 
+        // "Sol Two" is a Solar enquiry too, but it isn't assigned to them.
         $this->getJson('/api/installer/leads')
             ->assertOk()
-            ->assertJsonPath('data.*.name', ['Sol Two', 'Sol One'])
-            ->assertJsonPath('data.0.homeImprovement.name', 'Solar')
+            ->assertJsonPath('data.*.customer.name', ['Sol One'])
+            ->assertJsonPath('data.0.customer.email', 'sol1@client.example')
+            ->assertJsonPath('data.0.customer.postcode', 'CL1 1NT')
             ->assertJsonPath('meta.seesEverything', false)
             ->assertJsonPath('meta.business', 'Sunny Panels')
-            ->assertJsonPath('meta.homeImprovement', 'Solar');
-    }
-
-    #[Test]
-    public function changingABusinessesTypeChangesItsLeads(): void
-    {
-        $business = $this->createBusiness('Warm Homes', 'Boiler');
-        $this->actAs($this->createUser('fitter@example.com', PortalType::Installer, RoleType::Staff, business: $business));
-
-        $this->getJson('/api/installer/leads')->assertJsonPath('data.*.name', ['Boil One']);
+            ->assertJsonPath('meta.canAllocate', false)
+            ->assertJsonPath('meta.businesses', []);
     }
 
     #[Test]
@@ -95,14 +101,32 @@ final class LeadsTest extends DoctrineTestCase
         $this->getJson('/api/installer/leads')
             ->assertOk()
             ->assertJsonCount(0, 'data')
-            ->assertJsonPath('meta.homeImprovement', null);
+            ->assertJsonPath('meta.business', null);
+    }
+
+    #[Test]
+    public function aLimitReturnsJustTheNewestLeads(): void
+    {
+        for ($i = 1; $i <= 6; $i++) {
+            $this->createEnquiry("Extra {$i}", "extra{$i}@client.example", 'Kitchen');
+        }
+
+        $this->actAs($this->createUser('manager@example.com', PortalType::Management, RoleType::Staff));
+
+        $this->getJson('/api/management/leads?limit=5')
+            ->assertOk()
+            ->assertJsonCount(5, 'data')
+            ->assertJsonPath('data.0.customer.name', 'Extra 6');
+
+        // The limit never widens the scope.
+        $this->actAs($this->createUser('fitter@example.com', PortalType::Installer, RoleType::Staff, business: $this->sunny));
+        $this->getJson('/api/installer/leads?limit=5')->assertJsonPath('data.*.customer.name', ['Sol One']);
     }
 
     #[Test]
     public function installersCantUseTheManagementLeadsList(): void
     {
-        $business = $this->createBusiness('Sunny Panels', 'Solar');
-        $this->actAs($this->createUser('fitter@example.com', PortalType::Installer, RoleType::Admin, business: $business));
+        $this->actAs($this->createUser('fitter@example.com', PortalType::Installer, RoleType::Admin, business: $this->sunny));
 
         $this->getJson('/api/management/leads')
             ->assertForbidden()
@@ -118,12 +142,5 @@ final class LeadsTest extends DoctrineTestCase
     private function actAs(User $user): void
     {
         $this->actingAs(new AuthenticatedUser($user));
-    }
-
-    private function enquiry(string $name, string $improvement): void
-    {
-        $this->app->make(EnquiriesMapperInterface::class)->insert(
-            new Enquiry($name, strtolower(str_replace(' ', '', $name)) . '@example.com', '01234 567890', $this->homeImprovement($improvement)),
-        );
     }
 }

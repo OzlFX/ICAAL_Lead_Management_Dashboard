@@ -6,7 +6,7 @@ const SimpleLayout = () => import('@/layouts/SimpleLayout.vue');
 const PortalLayout = () => import('@/layouts/PortalLayout.vue');
 const LeadsPage = () => import('@/pages/portal/LeadsPage.vue');
 const UsersPage = () => import('@/pages/portal/UsersPage.vue');
-const BusinessesPage = () => import('@/pages/management/BusinessesPage.vue');
+const InstallersPage = () => import('@/pages/management/InstallersPage.vue');
 
 /**
  * One entry per portal (App\Enums\PortalType on the server). Same nav (Home,
@@ -31,16 +31,26 @@ const PORTALS = [
         pages: [
             usersPage,
             {
-                path: 'businesses',
-                component: BusinessesPage,
-                meta: { title: 'Businesses', nav: 'Businesses', ability: 'manage-businesses' },
+                // The installer businesses and their users.
+                path: 'installers',
+                component: InstallersPage,
+                meta: { title: 'Installers', nav: 'Installers', ability: 'manage-businesses' },
             },
+            // The page's old address.
+            { path: 'businesses', redirect: { name: 'management-installers' } },
         ],
     },
     {
         type: 'installer',
         home: () => import('@/pages/installer/InstallerHomePage.vue'),
-        pages: [usersPage],
+        pages: [
+            usersPage,
+            {
+                path: 'business',
+                component: () => import('@/pages/installer/BusinessSettingsPage.vue'),
+                meta: { title: 'Business Settings', nav: 'Business Settings', ability: 'manage-own-business' },
+            },
+        ],
     },
 ];
 
@@ -70,12 +80,12 @@ export const routes = [
         meta: { guestOnly: true, centered: true },
         children: [
             { path: '', redirect: { name: 'login' } },
-            { path: 'login', name: 'login', component: () => import('@/pages/auth/LoginPage.vue'), meta: { title: 'Sign in' } },
+            { path: 'login', name: 'login', component: () => import('@/pages/auth/LoginPage.vue'), meta: { title: 'Sign In' } },
             {
                 path: 'forgot-password',
                 name: 'forgot-password',
                 component: () => import('@/pages/auth/ForgotPasswordPage.vue'),
-                meta: { title: 'Forgot password' },
+                meta: { title: 'Forgot Password' },
             },
         ],
     },
@@ -89,7 +99,7 @@ export const routes = [
                 path: '',
                 name: 'reset-password',
                 component: () => import('@/pages/auth/ResetPasswordPage.vue'),
-                meta: { title: 'Reset password' },
+                meta: { title: 'Reset Password' },
             },
         ],
     },
@@ -103,7 +113,7 @@ export const routes = [
                 path: '',
                 name: 'enquiry',
                 component: () => import('@/pages/EnquiryPage.vue'),
-                meta: { title: 'Make an enquiry' },
+                meta: { title: 'Make An Enquiry' },
             },
         ],
     },
@@ -114,7 +124,7 @@ export const routes = [
                   path: '/inbox',
                   component: SimpleLayout,
                   children: [
-                      { path: '', name: 'inbox', component: () => import('@/pages/InboxPage.vue'), meta: { title: 'Mail inbox' } },
+                      { path: '', name: 'inbox', component: () => import('@/pages/InboxPage.vue'), meta: { title: 'Mail Inbox' } },
                   ],
               },
           ]
@@ -123,7 +133,7 @@ export const routes = [
         path: '/:pathMatch(.*)*',
         component: SimpleLayout,
         meta: { centered: true },
-        children: [{ path: '', name: 'not-found', component: () => import('@/pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }],
+        children: [{ path: '', name: 'not-found', component: () => import('@/pages/NotFoundPage.vue'), meta: { title: 'Page Not Found' } }],
     },
 ];
 

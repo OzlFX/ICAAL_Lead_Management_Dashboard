@@ -72,18 +72,30 @@ final class TableBlueprint
     |--------------------------------------------------------------------------
     */
 
-    public function string(string $name, int $length = 255, bool $nullable = false): self
+    /**
+     * A constant $default lets a required column be added to a table that
+     * already has rows, in place (SQLite included, with no table rebuild).
+     */
+    public function string(string $name, int $length = 255, bool $nullable = false, ?string $default = null): self
     {
         return $this->addColumn(
             $name,
             Types::STRING,
-            static fn (ColumnEditor $c) => $c->setLength($length)->setNotNull(! $nullable),
+            static fn (ColumnEditor $c) => $c->setLength($length)->setNotNull(! $nullable)->setDefaultValue($default),
         );
     }
 
-    public function text(string $name, bool $nullable = false): self
+    /**
+     * A constant $default lets a required column be added to a table that
+     * already has rows, in place (SQLite included, with no table rebuild).
+     */
+    public function text(string $name, bool $nullable = false, ?string $default = null): self
     {
-        return $this->addColumn($name, Types::TEXT, static fn (ColumnEditor $c) => $c->setNotNull(! $nullable));
+        return $this->addColumn(
+            $name,
+            Types::TEXT,
+            static fn (ColumnEditor $c) => $c->setNotNull(! $nullable)->setDefaultValue($default),
+        );
     }
 
     public function json(string $name, bool $nullable = false): self
@@ -173,7 +185,8 @@ final class TableBlueprint
     }
 
     /**
-     * UUID column + index + foreign key to "$references(id)".
+     * UUID column + index + foreign key to "$references(id)". With
+     * unique: true the index is unique, for a one-to-one link (#[OneToOne]).
      */
     public function foreignUuid(
         string $column,
@@ -182,9 +195,10 @@ final class TableBlueprint
         string $indexName,
         ReferentialAction $onDelete = ReferentialAction::CASCADE,
         bool $nullable = false,
+        bool $unique = false,
     ): self {
         return $this->uuid($column, $nullable)
-            ->foreignKey($column, $references, $constraintName, $indexName, $onDelete);
+            ->foreignKey($column, $references, $constraintName, $indexName, $onDelete, $unique);
     }
 
     /*
@@ -280,8 +294,10 @@ final class TableBlueprint
         string $constraintName,
         string $indexName,
         ReferentialAction $onDelete,
+        bool $unique = false,
     ): self {
-        $this->index($indexName, $column);
+        // A one-to-one link (#[OneToOne]) gets a unique index, others a plain one.
+        $unique ? $this->unique($indexName, $column) : $this->index($indexName, $column);
 
         $this->editor->addForeignKeyConstraint(
             ForeignKeyConstraint::editor()
